@@ -16,8 +16,11 @@ export function tokenVault(encoded){
 }
 export function oauthHeaders({consumerKey,consumerSecret,url,method='GET',token,extra={},nonce,timestamp}){
  const oauth=new OAuth({consumer:{key:consumerKey,secret:consumerSecret},signature_method:'HMAC-SHA1',hash_function:(text,key)=>createHmac('sha1',key).update(text).digest('base64')});
- const auth=oauth.authorize({url,method},token);Object.assign(auth,extra);if(nonce)auth.oauth_nonce=nonce;if(timestamp)auth.oauth_timestamp=timestamp;
- delete auth.oauth_signature;auth.oauth_signature=oauth.getSignature({url,method,data:{}},token?.secret||'',auth);return oauth.toHeader(auth);
+ // URLSearchParams uses '+' for spaces; oauth-1.0a does not decode that form.
+ // Normalize only the query before signing, preserving literal path plus signs.
+ const queryAt=url.indexOf('?'),signingUrl=queryAt<0?url:url.slice(0,queryAt+1)+url.slice(queryAt+1).replace(/\+/g,'%20');
+ const auth=oauth.authorize({url:signingUrl,method},token);Object.assign(auth,extra);if(nonce)auth.oauth_nonce=nonce;if(timestamp)auth.oauth_timestamp=timestamp;
+ delete auth.oauth_signature;auth.oauth_signature=oauth.getSignature({url:signingUrl,method,data:{}},token?.secret||'',auth);return oauth.toHeader(auth);
 }
 function providerTokens(raw){const obj=typeof raw==='string'?Object.fromEntries(new URLSearchParams(raw)):raw;if(!pcToken.safeParse(obj?.oauth_token).success||!pcToken.safeParse(obj?.oauth_token_secret).success)throw new ApiError(502,'PraiseCharts returned an unexpected authorization response. Please reconnect.');return {key:obj.oauth_token,secret:obj.oauth_token_secret,confirmed:obj.oauth_callback_confirmed};}
 export function normaliseSearch(raw){
@@ -59,7 +62,9 @@ export function createPraiseCharts(pool,{consumerKey,consumerSecret,encryptionKe
   },
   async disconnect(userId){return locked(userId,async client=>{await client.query('DELETE FROM public.acity_praisecharts_pending WHERE user_id=$1',[userId]);await client.query('DELETE FROM public.acity_praisecharts_connections WHERE user_id=$1',[userId]);return {connected:false};});},
   async search(userId,raw){configured();await approved(userId);const p=z.object({q:z.string().trim().min(2).max(120),scope:z.enum(['library','catalog']).default('library'),from:z.coerce.number().int().min(0).max(1000).default(0)}).strict().safeParse(raw);if(!p.success)throw new ApiError(400,'Search with 2–120 characters.');
-   const r=await pool.query('SELECT encrypted_token FROM public.acity_praisecharts_connections WHERE user_id=$1',[userId]);if(!r.rows.length)throw new ApiError(409,'Connect your own PraiseCharts account first.');const token=vault.open(r.rows[0].encrypted_token,userId+':account');const q=new URLSearchParams({q:p.data.q,limit:'20',from:String(p.data.from),'product_types[]':'sheet_music'});
+   const r=await pool.query('SELECT encrypted_token FROM public.acity_praisecharts_connections WHERE user_id=$1',[userId]);if(!r.rows.length)throw new ApiError(409,'Connect your own PraiseCharts account first.');const token=vault.open(r.rows[0].encrypted_token,userId+':account');const q=new URLSearchParams({q:p.data.q,limit:'20',from:String(p.data.from)});
+   // Ask for metadata only: full arrangement products can exceed megabytes.
+   for(const field of ['details.artists.names','details.title','id'])q.append('arr_includes[]',field);
    return {...normaliseSearch(await request('/v1.0/'+p.data.scope+'/search?'+q,{token})),from:p.data.from};
   },
  };

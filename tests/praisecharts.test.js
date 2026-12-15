@@ -62,3 +62,23 @@ test('provider errors are sanitized and invalid searches cannot alter provider p
  const pool=fakePool();const pc=createPraiseCharts(pool,{...settings,fetcher:async()=>new Response('consumer-secret detailed error',{status:401})});await assert.rejects(()=>pc.start('alice',{binding}),e=>e.status===424&&!e.message.includes('consumer-secret'));
  await assert.rejects(()=>pc.search('alice',{q:'Test',scope:'../../admin'}),/Search with/);await assert.rejects(()=>pc.start('alice',{binding,userId:'bob'}),/from this browser/);
 });
+test('OAuth signatures treat form-encoded spaces correctly without changing literal plus signs',()=>{
+ const value='Goodness of God & Grace + café',base='https://www.praisecharts.com/api/v1.0/catalog/search';
+ const options={...settings,nonce:'fixed-nonce',timestamp:'1191242096',token:{key:'user-token',secret:'user-secret'}};
+ const form=oauthHeaders({...options,url:base+'?'+new URLSearchParams({q:value})});
+ const escaped=oauthHeaders({...options,url:base+'?q='+encodeURIComponent(value)});
+ assert.deepEqual(form,escaped);
+ assert.notDeepEqual(form,oauthHeaders({...options,url:base+'?q='+encodeURIComponent(value.replace('+',' '))}));
+ const pathPlus=oauthHeaders({...options,url:base+'+extra?q=Goodness+of+God'});
+ const escapedPath=oauthHeaders({...options,url:base+'%20extra?q=Goodness%20of%20God'});assert.notDeepEqual(pathPlus,escapedPath);
+});
+test('search requests a small metadata projection instead of oversized full arrangements',async()=>{
+ const pool=fakePool(),vault=tokenVault(encryptionKey);pool.accounts.set('alice',{encrypted_token:vault.seal({key:'user-token',secret:'user-secret'},'alice:account')});
+ const pc=createPraiseCharts(pool,{...settings,fetcher:async url=>{
+  const query=new URL(url).searchParams;assert.equal(query.get('q'),'Goodness of God');assert.equal(query.has('product_types[]'),false);
+  if(!query.getAll('arr_includes[]').includes('details.title'))return Response.json({padding:'x'.repeat(2_000_001)});
+  assert.deepEqual(query.getAll('arr_includes[]'),['details.artists.names','details.title','id']);
+  return Response.json({arrangements:{items:[{id:123,details:{title:'Goodness of God',artists:{names:['Artist']}}}]}});
+ }});
+ const result=await pc.search('alice',{q:'Goodness of God',scope:'catalog'});assert.equal(result.items[0].title,'Goodness of God');assert.equal(result.items[0].artist,'Artist');
+});
