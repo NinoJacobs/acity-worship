@@ -7,6 +7,8 @@ const delegatedTitle='Delegated admin service <img src=x onerror=window.__acityX
 const configSource=readFileSync('dist/config.js','utf8');
 if(!configSource.includes(creds.auth))throw Error('Configure the frontend for backend-setup before running the staging browser test.');
 (async()=>{const browser=await chromium.launch();try{
+ const {churchToday}=await import('../dist/calendar.js');
+ const day=new Date(churchToday()+'T12:00:00Z'),dateAt=offset=>{const d=new Date(day);d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);},firstDate=dateAt(35),secondDate=dateAt(42);
  const errors=[],tokens={};
  const contextA=await browser.newContext({permissions:['notifications']}),contextB=await browser.newContext({permissions:['notifications']});
  await contextA.addInitScript(()=>{window.__permissionPrompts=0;const original=Notification.requestPermission.bind(Notification);Notification.requestPermission=()=>{window.__permissionPrompts++;return original();};});
@@ -18,14 +20,14 @@ if(!configSource.includes(creds.auth))throw Error('Configure the frontend for ba
  await login(admin,'admin');console.log('Real administrator login and protected workspace passed.');
  await go(admin,'profile');await admin.locator('input[name="roles"][value="lead"]').check();await admin.getByRole('button',{name:'Save my profile'}).click();await admin.getByRole('status').filter({hasText:'profile is saved'}).waitFor();
  await go(admin,'services');await admin.getByRole('button',{name:'New service',exact:true}).click();
- await admin.locator('#service-form input[name="title"]').fill('Backend verification service');await admin.locator('#service-form input[name="date"]').fill('2027-02-14');
+ await admin.locator('#service-form input[name="title"]').fill('Backend verification service');await admin.locator('#service-form input[name="date"]').fill(firstDate);
  for(const r of ['harmony','acoustic','electric','bass','drums','sound','slides'])await admin.locator(`#service-form input[value="${r}"]`).uncheck();
  await admin.getByRole('button',{name:'Create service',exact:true}).click();await admin.getByRole('heading',{name:'Backend verification service',exact:true}).waitFor();
- await go(admin,'availability');await admin.locator('[data-date="2027-02-14"][data-availability="available"]').click();await admin.locator('#toast').filter({hasText:'Availability saved'}).waitFor();
+ await go(admin,'availability');await admin.locator(`[data-date="${firstDate}"][data-availability="available"]`).click();await admin.locator('#toast').filter({hasText:'Availability saved'}).waitFor();
  await login(member,'member');assert.equal(await member.getByRole('button',{name:'New service',exact:true}).count(),0);
  await member.getByRole('button',{name:'Request to join',exact:true}).click();await member.getByRole('button',{name:'Send join request'}).click();await member.locator('.notice').filter({hasText:'awaiting admin approval'}).waitFor();
  await go(member,'profile');await member.locator('input[name="roles"][value="keys"]').check();await member.getByRole('button',{name:'Save my profile'}).click();await member.locator('#toast').filter({hasText:'profile is saved'}).waitFor();
- await go(member,'availability');await member.locator('[data-date="2027-02-14"][data-availability="available"]').click();await member.locator('#toast').filter({hasText:'Availability saved'}).waitFor();
+ await go(member,'availability');await member.locator(`[data-date="${firstDate}"][data-availability="available"]`).click();await member.locator('#toast').filter({hasText:'Availability saved'}).waitFor();
  console.log('Member login, church join, profile and availability saved to shared database.');
  await refreshWorkspace(admin);await go(admin,'team');await admin.getByRole('button',{name:/Pending approval/}).click();await admin.getByRole('button',{name:'Review',exact:true}).click();await admin.getByRole('button',{name:'Approve member'}).click();await admin.locator('#toast').filter({hasText:'Member approved'}).waitFor();
  await go(admin,'services');await admin.getByRole('button',{name:/Open Backend verification service/}).click();await admin.getByRole('button',{name:'Auto-plan team'}).click();await admin.getByRole('button',{name:'Generate draft'}).click();await admin.locator('#toast').filter({hasText:'Draft saved'}).waitFor();
@@ -54,10 +56,10 @@ if(!configSource.includes(creds.auth))throw Error('Configure the frontend for ba
  await person.getByRole('button',{name:'Make admin',exact:true}).click();await admin.locator('#modal').getByRole('button',{name:'Make admin',exact:true}).click();await admin.locator('#toast').filter({hasText:'Administrator access granted'}).waitFor();
  await member.reload();await member.getByRole('button',{name:'Account menu'}).waitFor();assert.match(await member.locator('.sidebar-user').textContent(),/Administrator/);
  assert.equal(await member.locator('[data-action="manage-permission"]').count(),0);
- await go(member,'services');await member.getByRole('button',{name:'New service',exact:true}).click();await member.locator('#service-form input[name="title"]').fill(delegatedTitle);await member.locator('#service-form input[name="date"]').fill('2027-03-21');
+ await go(member,'services');await member.getByRole('button',{name:'New service',exact:true}).click();await member.locator('#service-form input[name="title"]').fill(delegatedTitle);await member.locator('#service-form input[name="date"]').fill(secondDate);
  for(const r of ['lead','harmony','acoustic','electric','bass','drums','sound','slides'])await member.locator(`#service-form input[value="${r}"]`).uncheck();
  await member.getByRole('button',{name:'Create service',exact:true}).click();await member.getByRole('heading',{name:delegatedTitle,exact:true}).waitFor();
- await go(member,'availability');assert.equal(await member.locator('.availability-row img').count(),0);assert.equal(await member.evaluate(()=>window.__acityXss),undefined);await member.locator('[data-date="2027-03-21"][data-availability="available"]').click();await member.locator('#toast').filter({hasText:'Availability saved'}).waitFor();
+ await go(member,'availability');assert.equal(await member.locator('.availability-row img').count(),0);assert.equal(await member.evaluate(()=>window.__acityXss),undefined);await member.locator(`[data-date="${secondDate}"][data-availability="available"]`).click();await member.locator('#toast').filter({hasText:'Availability saved'}).waitFor();
  await go(member,'services');await member.getByRole('button',{name:/Open Delegated admin service/}).click();await member.getByRole('button',{name:'Auto-plan team'}).click();await member.getByRole('button',{name:'Generate draft'}).click();await member.locator('#toast').filter({hasText:'Draft saved'}).waitFor();
  await member.getByRole('button',{name:'Publish roster',exact:true}).click();await member.locator('#modal').getByRole('button',{name:'Publish roster',exact:true}).click();await member.locator('#toast').filter({hasText:'Roster published'}).waitFor();
  let promotedState=await(await request('/state',tokens.member)).json();

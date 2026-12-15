@@ -41,7 +41,7 @@ The API verifies the signed JWT's signature, issuer and expiration, then reads t
 - Unapproved users receive only their own profile and service-date metadata. Approved members receive the directory and published rosters without other members' email addresses or availability. Admins can inspect those fields for planning.
 - One transactional JSONB workspace row holds Acity records; writes use a row lock and revision comparison. A stale write returns **409** and the UI refreshes for review rather than replaying or overwriting changes.
 - Authenticated requests are limited to 120 per user per minute using a shared database counter. CORS permits the GitHub Pages origin and the documented local preview origins. CORS is not treated as authentication.
-- Parameters use SQL bindings; request bodies are limited to 32 KiB. Database credentials and provider secrets never enter the frontend or repository.
+- Parameters use SQL bindings; request bodies are limited to 256 KiB. Database credentials and provider secrets never enter the frontend or repository.
 
 The planner fills as many roles as possible using approved members who explicitly marked themselves available and have matching skills. It favours lighter workloads/preferred roles, preserves kept assignments, and prevents multiple same-day assignments. Publication requires a complete, conflict-free roster. Changing availability away from Available declines published assignments on that date.
 
@@ -125,3 +125,16 @@ PLAYWRIGHT_MODULE=/absolute/path/to/playwright node tests/backend-browser.cjs
 ```
 
 Email delivery to a real inbox and the Google consent flow require owner verification/configuration; automated tests do not claim to prove delivery or production Google sign-in. Neon documentation: [production checklist](https://neon.com/docs/auth/production-checklist), [OAuth configuration](https://neon.com/docs/auth/guides/setup-oauth).
+
+
+## Sunday planning, replacements and songs
+
+The workspace maintains Sunday services from today's church date through three calendar months ahead, using Africa/Johannesburg time and clamped calendar month ends. It replenishes missing Sundays inside the workspace transaction when a signed-in user loads or changes the workspace; no separate paid scheduler is used. Existing services are kept. Admin deletion suppresses that Sunday so it is not recreated automatically; admins can still create a service manually. Upcoming services are shown by default and past services remain available from **View past services**. The API rejects availability changes outside the inclusive returned `availabilityWindow`.
+
+A rostered person who becomes unavailable is responsible for arranging an agreed replacement. Declining or changing availability notifies admins and creates a personal reminder; it does not assign responsibility for finding cover to admins. The person contacts an approved teammate with the right role, asks them to mark themselves available, confirms agreement and submits their name from the service. Admins apply that proposal to the published roster; eligibility is rechecked at that point and the replacement receives an assignment notification. Members cannot change other people's assignments.
+
+Approved members can view **Songs**. Admins add, edit and delete songs with a title, artist, key and HTTPS chord/resource link. The rostered **Lead vocals** person (or an admin) selects and orders up to 30 service songs. The resources appear automatically with each selected song. Library edits update saved service resources; deleting a library song preserves its last saved resource in existing service lists. Links open on their external provider; no charts are scraped or uploaded.
+
+**Bulk manage** accepts CSV uploads or pasted CSV, previews the changes and saves the entire batch atomically. Export the library first to get IDs for updates/deletions. Up to 100 changes per batch and 2,000 library songs are supported. The exact columns are `action,id,title,artist,key,resourceUrl`; action is `add`, `update` or `delete`. Leave `id` empty for new songs. For deletion, retain the ID and leave other fields empty. Quoted commas and multiline fields are supported. CSV export escapes spreadsheet formula prefixes.
+
+Additional verification: `tests/planning-updates.test.js` covers rolling dates, deleted-date suppression, bounded availability, permissions, atomic song batches, CSV handling, resource preservation and agreed replacements. `tests/planning-browser.cjs` exercises these flows in real browsers against the isolated staging branch.

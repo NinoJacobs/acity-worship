@@ -1,3 +1,4 @@
+import {ensureCalendar} from './calendar.js';
 import {ApiError,ensureUser,applyCommand,project} from './domain.js';
 import {notificationEvents} from './notification-events.js';
 export function createRepository(pool,adminEmail,notifications){
@@ -11,10 +12,11 @@ export function createRepository(pool,adminEmail,notifications){
    const row=rows[0];if(!row)throw new ApiError(503,'The church workspace is being prepared. Please try again.');
    const current=Number(row.revision);let data=row.data;const {changed}=ensureUser(data,identity,adminEmail);
    if(command&&command.revision!==current)throw new ApiError(409,'Someone else updated the workspace. Refresh and review the latest changes before trying again.');
+   const calendarChanged=ensureCalendar(data);
    const before=command?structuredClone(data):null;
    if(command)data=applyCommand(data,identity.id,command);
-   const revision=current+(changed||command?1:0);
-   if(changed||command)await client.query("UPDATE public.acity_workspace SET revision=$1,data=$2,updated_at=now() WHERE id='acity'",[revision,JSON.stringify(data)]);
+   const revision=current+(changed||calendarChanged||command?1:0);
+   if(changed||calendarChanged||command)await client.query("UPDATE public.acity_workspace SET revision=$1,data=$2,updated_at=now() WHERE id='acity'",[revision,JSON.stringify(data)]);
    if(command&&notifications)await notifications.insert(client,notificationEvents(before,data,identity.id,command,revision));
    const result=project(data,identity.id,revision);if(notifications)result.notifications=await notifications.inbox(identity.id,client);
    await client.query('COMMIT');return result;

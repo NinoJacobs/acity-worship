@@ -10,7 +10,7 @@ export function createApp({authenticate,repository,origins,notifications,schedul
  app.use('*',async(c,next)=>{const header=c.req.header('Authorization')||'';if(!header.startsWith('Bearer '))return c.json({error:'Sign in to continue.'},401);
  const user=await authenticate(header.slice(7));if(!user)return c.json({error:'Your session has expired. Please sign in again.'},401);if(!user.verified)return c.json({error:'Verify your email address to continue.',code:'EMAIL_UNVERIFIED'},403);
  c.set('identity',user);if(!await repository.admit(user.id)){c.header('Retry-After','60');return c.json({error:'Too many requests. Please wait a minute.'},429);}await next();});
- app.use('*',bodyLimit({maxSize:32*1024,onError:c=>c.json({error:'Request is too large.'},413)}));
+ app.use('*',bodyLimit({maxSize:256*1024,onError:c=>c.json({error:'Request is too large.'},413)}));
  app.get('/state',async c=>c.json(await repository.execute(c.get('identity'))));
  app.post('/commands',async c=>{let body;try{body=await c.req.json();}catch{return c.json({error:'Send a JSON command.'},400);}const parsed=commandSchema.safeParse(body);if(!parsed.success)return c.json({error:'Choose a valid command and workspace revision.'},400);const result=await repository.execute(c.get('identity'),parsed.data);if(notifications)schedule(notifications.flush().catch(()=>console.error('Push delivery deferred; notification remains in the inbox.')));return c.json(result);});
  if(notifications){

@@ -70,7 +70,7 @@ export function autoPlan(state,serviceId){
   used.add(user.id);
  }
  const open=service.slots.filter(s=>!s.locked||!s.userId),users=result.users.filter(u=>!used.has(u.id));
- open.forEach(s=>{s.userId=null;s.status='draft';s.locked=false;});
+ open.forEach(s=>{s.userId=null;s.status='draft';s.locked=false;delete s.replacement;});
  const source=0,roleOffset=1,userOffset=1+open.length,sink=userOffset+users.length,graph=Array.from({length:sink+1},()=>[]);
  const edge=(a,b,cost)=>{const e={to:b,cap:1,cost,reverse:graph[b].length};graph[a].push(e);graph[b].push({to:a,cap:0,cost:-cost,reverse:graph[a].length-1});return e;};
  const matches=[];

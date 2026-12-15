@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Acity Worship API
-  version: 1.2.0
+  version: 1.3.0
   description: Single-church API. Verified Neon Auth identities own profiles and availability. Administrators and the protected super admin manage services, memberships and rosters. Only the designated super admin can grant or revoke administrator access for approved members. No client-supplied actor or permissions are trusted.
 servers:
   - url: https://br-broad-fire-bhn2rfhk-acityapi.compute.c-10.eu-central-1.aws.neon.tech
@@ -18,10 +18,10 @@ paths:
   /state:
     get:
       operationId: getWorkspace
-      description: Loads or creates the caller's profile. Unapproved members see only their own profile and service dates. Approved members see team roles and published rosters. Admins see pending requests, email addresses, draft rosters and activity.
+      description: Loads or creates the caller's profile and replenishes Sunday services through three calendar months in Africa/Johannesburg time. Deleted Sundays are suppressed. Unapproved members see only their own profile and service dates. Approved members see team roles and published rosters. Admins see pending requests, email addresses, draft rosters and activity.
       responses:
         '200':
-          description: Authorized workspace projection with integer revision, userId, users, services and activity.
+          description: Authorized workspace projection with integer revision, userId, users, services, activity, songs and availabilityWindow (inclusive start and end dates).
         '401':
           description: Missing, invalid or expired identity token.
         '403':
@@ -44,10 +44,10 @@ paths:
                   minimum: 0
                 type:
                   type: string
-                  enum: [profile, join, availability, approve, reject, permission, service, assign, lock, autoplan, publish, reopen, respond]
+                  enum: [profile, join, availability, approve, reject, permission, service, assign, lock, autoplan, publish, reopen, respond, deleteService, song, deleteSong, bulkSongs, setlist, replacement, applyReplacement]
                 payload:
                   type: object
-                  description: Command-specific fields validated by server/domain.js. Actor, email, membership and permission cannot be set by profile commands. The permission command requires super-admin access and payload {userId, permission}, where permission is admin or member. The super-admin account cannot be changed.
+                  description: Command-specific fields validated by server/domain.js. Actor, email, membership and permission cannot be set by profile commands. The permission command requires super-admin access and payload {userId, permission}, where permission is admin or member. The super-admin account cannot be changed. Availability is limited to the returned three-month window. Admins manage songs with song {id?,title,artist,key,resourceUrl}, deleteSong {songId}, or bulkSongs {changes} (1-100 add/update/delete rows). HTTPS resource links are required. setlist {serviceId,songIds} is permitted for admins and the published, rostered lead vocalist; up to 30 unique songs in order. replacement {serviceId,slotId,candidateId,note,agreed:true} is limited to the caller’s declined published assignment. applyReplacement {serviceId,slotId} and deleteService {serviceId} require admin access. All batches are atomic. The request body limit is 256 KiB.
       responses:
         '200':
           description: Authorized workspace projection after committed update.

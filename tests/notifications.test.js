@@ -28,7 +28,7 @@ test('changed rosters notify both newly assigned people and people removed from 
  assert.ok(events.some(e=>e.recipientId==='amy'&&e.kind==='roster_assigned'));
  assert.ok(events.some(e=>e.recipientId===previous&&e.kind==='roster_removed'));
 });
-test('availability changes that decline a published assignment notify administrators for replacement planning',()=>{
+test('availability changes that decline a published assignment notify administrators while the member arranges cover',()=>{
  const s=run(run(base(),'maya','autoplan',{serviceId:'service-1'}).after,'maya','publish',{serviceId:'service-1'}).after;
  const member=s.services[0].slots.find(x=>x.userId!=='maya').userId;
  const {events}=run(s,member,'availability',{date:s.services[0].date,value:'unavailable'});assert.ok(events.some(e=>e.recipientId==='maya'&&e.kind==='assignment_declined'&&e.adminOnly));

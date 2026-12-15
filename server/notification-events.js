@@ -25,14 +25,22 @@ export function notificationEvents(before,after,actorId,command,revision){
  }
  if(type==='respond'&&p.response==='confirmed'){const s=after.services.find(s=>s.id===p.serviceId),old=before.services.find(s=>s.id===p.serviceId).slots.find(x=>x.id===p.slotId);if(old.status!=='confirmed')admins('assignment_confirmed','An assignment was confirmed',`${actor.name} confirmed their assignment for ${s.title} on ${s.date}.`,{serviceId:s.id,view:'services'});}
  if(type==='respond'&&p.response==='declined'||type==='availability'&&p.value!=='available'){
-  for(const s of after.services.filter(s=>s.published)){const old=before.services.find(x=>x.id===s.id);if(s.slots.some(x=>x.userId===actorId&&x.status==='declined'&&old?.slots.some(y=>y.id===x.id&&y.status!=='declined')))admins('assignment_declined','A roster needs a replacement',`${actor.name} is no longer available for ${s.title} on ${s.date}.`,{serviceId:s.id,view:'services'},true);}
+  for(const s of after.services.filter(s=>s.published)){const old=before.services.find(x=>x.id===s.id);if(s.slots.some(x=>x.userId===actorId&&x.status==='declined'&&old?.slots.some(y=>y.id===x.id&&y.status!=='declined'))){admins('assignment_declined','A team member is arranging a replacement',`${actor.name} is no longer available for ${s.title} on ${s.date}. They are responsible for arranging an agreed replacement and submitting it so an admin can update the roster.`,{serviceId:s.id,view:'services'},true);add(actorId,'replacement_needed','Please arrange your replacement',`You can no longer serve at ${s.title} on ${s.date}. Contact an available teammate with your role, agree the change, then submit their name from the service. An admin will update the roster.`,{serviceId:s.id,view:'services'});}}
  }
+ if(type==='replacement'){const s=after.services.find(s=>s.id===p.serviceId),candidate=after.users.find(u=>u.id===p.candidateId);admins('replacement_proposed','An agreed replacement is ready',`${actor.name} arranged ${candidate.name} for ${s.title} on ${s.date}. Review the request and update the roster.`,{serviceId:s.id,view:'services'},true);}
+ if(type==='applyReplacement'){
+  const s=after.services.find(s=>s.id===p.serviceId),slot=s.slots.find(x=>x.id===p.slotId),old=before.services.find(s=>s.id===p.serviceId).slots.find(x=>x.id===p.slotId);
+  add(slot.userId,'roster_assigned','You’ve been rostered',`${roleName(slot.role)} · ${s.title} · ${s.date} at ${s.time}. Your agreed replacement has been added. Open the service to confirm.`,{serviceId:s.id,view:'services'});
+  add(old.userId,'replacement_applied','Your replacement is on the roster',`The roster for ${s.title} on ${s.date} has been updated. Thank you for arranging your replacement.`,{serviceId:s.id,view:'services'});
+ }
+ if(type==='deleteService'){const s=before.services.find(s=>s.id===p.serviceId),visible=s.lastPublishedRoster||(s.published?s:null);for(const userId of new Set((visible?.slots||[]).filter(x=>x.userId).map(x=>x.userId)))add(userId,'service_deleted','A service was removed',`${visible.title} on ${visible.date} was removed. You are no longer rostered for this service.`,{view:'services'});}
+ if(type==='setlist'){const s=after.services.find(s=>s.id===p.serviceId);if(s.published){for(const userId of new Set(s.slots.filter(x=>x.userId&&x.userId!==actorId&&x.status!=='declined').map(x=>x.userId)))add(userId,'setlist_changed','Service songs were updated',`The song list and resources for ${s.title} on ${s.date} are ready to review.`,{serviceId:s.id,view:'services'});}}
  if(type==='autoplan'){const s=after.services.find(s=>s.id===p.serviceId),open=s.slots.filter(x=>!x.userId).length;if(open)add(actorId,'open_roles','Your draft still has open roles',`${s.title} on ${s.date} needs ${open} more role${open===1?'':'s'} filled before publishing.`,{serviceId:s.id,view:'services',adminOnly:true});}
  return events;
 }
 export const pushPreview=notification=>({
  id:notification.id,
- title:notification.kind==='roster_assigned'?'You’ve been rostered':notification.kind==='membership_request'?'Membership approval needed':notification.kind==='assignment_declined'?'A roster needs a replacement':'Acity team update',
+ title:notification.kind==='roster_assigned'?'You’ve been rostered':notification.kind==='membership_request'?'Membership approval needed':notification.kind==='assignment_declined'?'A team member is arranging a replacement':'Acity team update',
  body:'Open Acity Worship to review your notification.',
  view:notification.view_name||notification.view,serviceId:notification.service_id||notification.serviceId||null,
 });
