@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Acity Worship API
-  version: 1.3.0
+  version: 1.4.0
   description: Single-church API. Verified Neon Auth identities own profiles and availability. Administrators and the protected super admin manage services, memberships and rosters. Only the designated super admin can grant or revoke administrator access for approved members. No client-supplied actor or permissions are trusted.
 servers:
   - url: https://br-broad-fire-bhn2rfhk-acityapi.compute.c-10.eu-central-1.aws.neon.tech
@@ -65,6 +65,87 @@ paths:
           description: Request body is too large.
         '429':
           description: Per-user request limit reached. Retry-After specifies seconds.
+  /integrations/praisecharts/status:
+    get:
+      operationId: praiseChartsStatus
+      description: Returns enabled, connected and connectedAt for the verified approved caller. No provider keys or tokens are exposed. Missing consumer credentials leave enabled false.
+      responses:
+        '200':
+          description: Private connection status.
+        '401':
+          description: Sign-in required.
+        '403':
+          description: Church membership approval required.
+  /integrations/praisecharts/start:
+    post:
+      operationId: praiseChartsStart
+      description: Takes a JSON binding of 43 base64url characters generated from 32 browser-random bytes. Stores an encrypted, expiring, user-bound request token and returns the provider authorization URL. Requires configured consumer credentials.
+      responses:
+        '200':
+          description: authorizeUrl on PraiseCharts.
+        '400':
+          description: Invalid browser binding.
+        '503':
+          description: Provider credentials not configured.
+  /integrations/praisecharts/callback:
+    get:
+      operationId: praiseChartsCallback
+      security: []
+      description: Public OAuth browser callback. Redirects to the fixed Acity frontend with transient oauth_token and oauth_verifier in a fragment; exchanges no tokens itself. No-store and no-referrer headers are set.
+      responses:
+        '303':
+          description: Redirect to the configured Acity frontend.
+  /integrations/praisecharts/complete:
+    post:
+      operationId: praiseChartsComplete
+      description: Takes JSON binding, token and verifier. Checks the authenticated caller, request token, browser binding and ten-minute expiry; exchanges and encrypts individual access tokens on the server. A successful request is consumed once.
+      responses:
+        '200':
+          description: Connected successfully.
+        '400':
+          description: Invalid, expired or mismatched authorization.
+  /integrations/praisecharts/disconnect:
+    post:
+      operationId: praiseChartsDisconnect
+      description: Deletes only the caller's stored provider tokens and pending authorization. Permitted even if the caller no longer has approved membership. Does not revoke the provider-side grant.
+      responses:
+        '200':
+          description: Disconnected from Acity.
+  /integrations/praisecharts/search:
+    get:
+      operationId: praiseChartsSearch
+      description: Searches with the caller's own encrypted provider tokens. Returns only sanitized song metadata and public arrangement links; purchased files and provider tokens are never returned.
+      parameters:
+        - in: query
+          name: q
+          required: true
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 120
+        - in: query
+          name: scope
+          schema:
+            type: string
+            enum: [library, catalog]
+            default: library
+        - in: query
+          name: from
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000
+      responses:
+        '200':
+          description: items with id, title, artist, key, resourceUrl and owned, plus from offset.
+        '409':
+          description: Connect your own provider account first.
+        '424':
+          description: Provider authorization failed; check access or reconnect.
+        '502':
+          description: Sanitized upstream failure.
+        '503':
+          description: Provider credentials not configured.
   /notifications:
     get:
       operationId: getNotifications

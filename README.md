@@ -59,6 +59,7 @@ Before a backend deploy, prepare keys locally and preserve them across deploymen
 
 ```sh
 node scripts/prepare-push-keys.mjs
+node scripts/prepare-praisecharts.mjs
 neon deploy --env .env.local
 ```
 
@@ -73,6 +74,7 @@ npm ci
 neon link --project-id broad-tooth-28117009 --branch backend-setup -y
 # If the branch does not have its declared services yet, provision before env pull:
 node scripts/prepare-push-keys.mjs
+node scripts/prepare-praisecharts.mjs
 neon deploy --env .env.local
 neon env pull
 npm run migrate
@@ -89,6 +91,7 @@ For a production backend update:
 ```sh
 neon checkout main
 node scripts/prepare-push-keys.mjs
+node scripts/prepare-praisecharts.mjs
 neon deploy --env .env.local
 neon env pull
 npm run migrate
@@ -138,3 +141,8 @@ Approved members can view **Songs**. Admins add, edit and delete songs with a ti
 **Bulk manage** accepts CSV uploads or pasted CSV, previews the changes and saves the entire batch atomically. Export the library first to get IDs for updates/deletions. Up to 100 changes per batch and 2,000 library songs are supported. The exact columns are `action,id,title,artist,key,resourceUrl`; action is `add`, `update` or `delete`. Leave `id` empty for new songs. For deletion, retain the ID and leave other fields empty. Quoted commas and multiline fields are supported. CSV export escapes spreadsheet formula prefixes.
 
 Additional verification: `tests/planning-updates.test.js` covers rolling dates, deleted-date suppression, bounded availability, permissions, atomic song batches, CSV handling, resource preservation and agreed replacements. `tests/planning-browser.cjs` exercises these flows in real browsers against the isolated staging branch.
+
+
+## PraiseCharts connection
+
+**Songs → PraiseCharts** provides a per-user OAuth connection, library/catalog search and admin-reviewed song metadata/link import. Account linking stays disabled until PraiseCharts issues Acity developer credentials. The private token-encryption key is generated locally and stored in the Neon Function environment; encrypted user tokens stay outside workspace JSON. No provider passwords, purchases or shared account tokens are used. See [the exact activation steps and developer-access request template](docs/PRAISECHARTS.md). Purchased-file importing is not enabled in this version.

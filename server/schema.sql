@@ -42,3 +42,18 @@ CREATE TABLE IF NOT EXISTS public.acity_push_subscriptions (
 );
 CREATE INDEX IF NOT EXISTS acity_push_subscriptions_user ON public.acity_push_subscriptions(user_id);
 REVOKE ALL ON public.acity_notifications, public.acity_push_subscriptions FROM PUBLIC;
+
+-- PraiseCharts authorization is per individual Acity user, never shared church tokens.
+CREATE TABLE IF NOT EXISTS public.acity_praisecharts_connections (
+  user_id uuid PRIMARY KEY,
+  encrypted_token text NOT NULL,
+  connected_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS public.acity_praisecharts_pending (
+  user_id uuid PRIMARY KEY,
+  token_hash text NOT NULL,
+  binding_hash text NOT NULL,
+  encrypted_token text NOT NULL,
+  expires_at timestamptz NOT NULL
+);
+REVOKE ALL ON public.acity_praisecharts_connections, public.acity_praisecharts_pending FROM PUBLIC;

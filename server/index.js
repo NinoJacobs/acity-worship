@@ -1,4 +1,5 @@
 import pg from 'pg';
+import {createPraiseCharts} from './praisecharts.js';
 import {attachDatabasePool,waitUntil} from '@neon/functions';
 import {createNotifications} from './notifications.js';
 import {createRemoteJWKSet,jwtVerify} from 'jose';
@@ -19,4 +20,5 @@ async function authenticate(token){
  return {id:u.id,name:u.name,email:u.email,verified:u.emailVerified};
 }
 const notifications=createNotifications(pool,{publicKey:process.env.VAPID_PUBLIC_KEY,privateKey:process.env.VAPID_PRIVATE_KEY,subject:'mailto:'+process.env.ADMIN_EMAIL});
-export default createApp({authenticate,repository:createRepository(pool,process.env.ADMIN_EMAIL,notifications),origins:process.env.APP_ORIGINS.split(','),notifications,schedule:waitUntil});
+const praisecharts=createPraiseCharts(pool,{consumerKey:process.env.PRAISECHARTS_CONSUMER_KEY,consumerSecret:process.env.PRAISECHARTS_CONSUMER_SECRET,encryptionKey:process.env.PRAISECHARTS_ENCRYPTION_KEY,callbackUrl:process.env.PRAISECHARTS_CALLBACK_URL,frontendUrl:process.env.PRAISECHARTS_FRONTEND_URL});
+export default createApp({praisecharts,authenticate,repository:createRepository(pool,process.env.ADMIN_EMAIL,notifications),origins:process.env.APP_ORIGINS.split(','),notifications,schedule:waitUntil});

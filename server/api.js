@@ -2,10 +2,11 @@ import {Hono} from 'hono';
 import {cors} from 'hono/cors';
 import {bodyLimit} from 'hono/body-limit';
 import {ApiError,commandSchema} from './domain.js';
-export function createApp({authenticate,repository,origins,notifications,schedule=promise=>promise.catch(()=>{})}){
+export function createApp({authenticate,repository,origins,notifications,praisecharts,schedule=promise=>promise.catch(()=>{})}){
  const app=new Hono();
  app.use('*',cors({origin:origin=>origins.includes(origin)?origin:undefined,allowMethods:['GET','POST','OPTIONS'],allowHeaders:['Authorization','Content-Type'],exposeHeaders:['Retry-After'],maxAge:600}));
  app.use('*',async(c,next)=>{c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');const origin=c.req.header('Origin');if(origin&&!origins.includes(origin))return c.json({error:'This origin is not allowed.'},403);await next();});
+ if(praisecharts)app.get('/integrations/praisecharts/callback',c=>{c.header('Referrer-Policy','no-referrer');return c.redirect(praisecharts.callback(new URL(c.req.url).searchParams),303);});
  app.get('/health',c=>c.json({ok:true,service:'acity-worship-api'}));
  app.use('*',async(c,next)=>{const header=c.req.header('Authorization')||'';if(!header.startsWith('Bearer '))return c.json({error:'Sign in to continue.'},401);
  const user=await authenticate(header.slice(7));if(!user)return c.json({error:'Your session has expired. Please sign in again.'},401);if(!user.verified)return c.json({error:'Verify your email address to continue.',code:'EMAIL_UNVERIFIED'},403);
@@ -18,6 +19,12 @@ export function createApp({authenticate,repository,origins,notifications,schedul
   app.post('/notifications/read',async c=>{const body=await parseBody(c);return c.json(await notifications.read(c.get('identity').id,body));});
   app.get('/push/config',c=>c.json({enabled:notifications.enabled,publicKey:notifications.publicKey}));
   for(const [path,method] of [['subscribe','subscribe'],['unsubscribe','unsubscribe'],['status','status']])app.post('/push/'+path,async c=>c.json(await notifications[method](c.get('identity').id,await parseBody(c))));
+ }
+ if(praisecharts){
+  const root='/integrations/praisecharts';
+  app.get(root+'/status',async c=>c.json(await praisecharts.status(c.get('identity').id)));
+  app.get(root+'/search',async c=>c.json(await praisecharts.search(c.get('identity').id,c.req.query())));
+  for(const method of ['start','complete','disconnect'])app.post(root+'/'+method,async c=>c.json(await praisecharts[method](c.get('identity').id,method==='disconnect'?undefined:await parseBody(c))));
  }
  app.notFound(c=>c.json({error:'Endpoint not found.'},404));
  app.onError((e,c)=>{if(e instanceof ApiError)return c.json({error:e.message},e.status);const ref=crypto.randomUUID();console.error('Acity API error',ref,e.name,e.code||'');return c.json({error:'The server could not complete this request. Please try again.',reference:ref},500);});
