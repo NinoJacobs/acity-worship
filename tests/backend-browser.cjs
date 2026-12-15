@@ -8,7 +8,8 @@ const configSource=readFileSync('dist/config.js','utf8');
 if(!configSource.includes(creds.auth))throw Error('Configure the frontend for backend-setup before running the staging browser test.');
 (async()=>{const browser=await chromium.launch();try{
  const errors=[],tokens={};
- const contextA=await browser.newContext(),contextB=await browser.newContext();
+ const contextA=await browser.newContext({permissions:['notifications']}),contextB=await browser.newContext({permissions:['notifications']});
+ await contextA.addInitScript(()=>{window.__permissionPrompts=0;const original=Notification.requestPermission.bind(Notification);Notification.requestPermission=()=>{window.__permissionPrompts++;return original();};});
  const admin=await contextA.newPage(),member=await contextB.newPage();
  const watch=(p,key)=>{p.on('pageerror',e=>errors.push(e.message));p.on('request',r=>{if(r.url().startsWith(creds.api)&&r.headers().authorization)tokens[key]=r.headers().authorization;});};watch(admin,'admin');watch(member,'member');
  const login=async(p,key)=>{await p.goto(base);await p.getByLabel('Email address',{exact:true}).fill(creds[key].email);await p.getByLabel('Password',{exact:true}).fill(creds[key].password);await p.getByRole('button',{name:'Sign in with email',exact:true}).click();await p.getByRole('button',{name:'Account menu'}).waitFor({timeout:60000});};
@@ -31,6 +32,8 @@ if(!configSource.includes(creds.auth))throw Error('Configure the frontend for ba
  await admin.getByRole('button',{name:'Publish roster',exact:true}).click();await admin.locator('#modal').getByRole('button',{name:'Publish roster',exact:true}).click();await admin.locator('#toast').filter({hasText:'Roster published'}).waitFor();
  await refreshWorkspace(member);await go(member,'overview');await member.getByRole('button',{name:'Accept',exact:true}).click();await member.locator('#toast').filter({hasText:'assignment is confirmed'}).waitFor();
  await member.reload();await member.getByRole('button',{name:'Account menu'}).waitFor();
+ await member.locator('[data-action="notifications"]').click();await member.locator('.notification-item').filter({hasText:'Welcome to the Acity team'}).waitFor();await member.locator('.notification-item').filter({hasText:'You’ve been rostered'}).waitFor();
+ await member.getByRole('button',{name:'Mark all read'}).click();await member.locator('.notification-toolbar').filter({hasText:'0 unread'}).waitFor();await member.getByRole('button',{name:'Close dialog'}).click();
  console.log('Approval, auto-plan, publish, member response and session restoration passed across two browsers.');
  const request=(path,token,body)=>fetch(creds.api+path,{method:body?'POST':'GET',headers:{Authorization:token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
  const memberState=await (await request('/state',tokens.member)).json();
@@ -40,6 +43,10 @@ if(!configSource.includes(creds.auth))throw Error('Configure the frontend for ba
  const adminState=await (await request('/state',tokens.admin)).json();
  const command={revision:adminState.revision,type:'profile',payload:{name:'Acity Test Admin',bio:'Server concurrency check',roles:['lead'],primary:'lead'}};
  const races=await Promise.all([request('/commands',tokens.admin,command),request('/commands',tokens.admin,command)]);assert.deepEqual(races.map(r=>r.status).sort(),[200,409]);
+ const adminInbox=await(await request('/notifications',tokens.admin)).json();const privateNotice=adminInbox.items.find(n=>n.kind==='membership_request');assert.ok(privateNotice);
+ await request('/notifications/read',tokens.member,{ids:[privateNotice.id]});const untouched=await(await request('/notifications',tokens.admin)).json();assert.equal(untouched.items.find(n=>n.id===privateNotice.id).readAt,null);
+ const readInbox=await(await request('/notifications',tokens.member)).json();assert.equal(readInbox.unreadCount,0);
+ console.log('Notification bell, assignment/approval alerts, persistent read receipts and cross-user read protection passed.');
  console.log('Live API rejects member admin-actions, invalid JWTs and stale concurrent writes; private member data stays hidden.');
  // Exercise delegated administrator access with the same existing login tokens.
  await refreshWorkspace(admin);await go(admin,'team');await admin.locator('[data-teamfilter="all"]').click();
@@ -57,14 +64,18 @@ if(!configSource.includes(creds.auth))throw Error('Configure the frontend for ba
  assert.equal(promotedState.users.find(u=>u.id===promotedState.userId).permission,'admin');
  let denied=await request('/commands',tokens.member,{revision:promotedState.revision,type:'permission',payload:{userId:promotedState.userId,permission:'member'}});assert.equal(denied.status,403);
  await refreshWorkspace(admin);await go(admin,'team');await admin.locator('[data-teamfilter="all"]').click();
+ const outsiderContext=await browser.newContext();const outsider=await outsiderContext.newPage();await login(outsider,'outsider');await outsider.getByRole('button',{name:'Request to join',exact:true}).click();await outsider.getByRole('button',{name:'Send join request'}).click();await outsider.locator('.notice').filter({hasText:'awaiting admin approval'}).waitFor();await outsiderContext.close();
+ const delegatedInbox=await(await request('/notifications',tokens.member)).json();assert.ok(delegatedInbox.items.some(n=>n.kind==='membership_request'));await refreshWorkspace(admin);await go(admin,'team');await admin.locator('[data-teamfilter="all"]').click();
  await admin.screenshot({path:'/tmp/acity-superadmin-people.png',fullPage:true});
  await person.getByRole('button',{name:'Remove admin',exact:true}).click();await admin.locator('#modal').getByRole('button',{name:'Remove admin',exact:true}).click();await admin.locator('#toast').filter({hasText:'Administrator access removed'}).waitFor();
+ const afterRevocationInbox=await(await request('/notifications',tokens.member)).json();assert.equal(afterRevocationInbox.items.some(n=>n.kind==='membership_request'),false);assert.ok(afterRevocationInbox.items.some(n=>n.kind==='access_changed'));
  const revoked=await(await request('/state',tokens.member)).json();assert.equal(revoked.users.find(u=>u.id===revoked.userId).permission,'member');
  denied=await request('/commands',tokens.member,{revision:revoked.revision,type:'reopen',payload:{serviceId:revoked.services[0].id}});assert.equal(denied.status,403);
  await refreshWorkspace(member);await go(member,'services');assert.equal(await member.getByRole('button',{name:'New service',exact:true}).count(),0);
  await member.getByRole('button',{name:/Open Delegated admin service/}).click();assert.equal(await member.getByRole('button',{name:'Auto-plan team'}).count(),0);
  await go(member,'team');await member.locator('#team-search').fill('zz-no-match');await member.getByRole('heading',{name:'No people here yet'}).waitFor();await member.locator('#team-search').fill('');
  assert.equal(await member.locator('[data-action="manage-permission"]').count(),0);
+ await admin.locator('[data-action="notifications"]').click();await admin.locator('.notification-list').waitFor();assert.equal(await admin.locator('.notification-list img').count(),0);await admin.screenshot({path:'/tmp/acity-notifications-desktop.png',fullPage:true});await admin.setViewportSize({width:390,height:844});await admin.screenshot({path:'/tmp/acity-notifications-mobile.png',fullPage:true});await admin.getByRole('button',{name:'Close dialog'}).click();assert.equal(await admin.evaluate(()=>window.__permissionPrompts),0);
  await admin.setViewportSize({width:360,height:844});assert.equal(await admin.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await admin.screenshot({path:'/tmp/acity-superadmin-mobile.png',fullPage:true});
  console.log('Super-admin grant/revoke controls, persistent delegated admin login, delegated service/roster publishing, member-only viewing and immediate API revocation passed.');
  await member.getByRole('button',{name:'Account menu'}).click();await member.getByRole('button',{name:'Sign out',exact:true}).click();await member.getByRole('button',{name:'Sign in with email'}).waitFor();await member.reload();await member.getByRole('button',{name:'Sign in with email'}).waitFor();

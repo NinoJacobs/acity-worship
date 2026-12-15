@@ -1,9 +1,10 @@
 import pg from 'pg';
-import {attachDatabasePool} from '@neon/functions';
+import {attachDatabasePool,waitUntil} from '@neon/functions';
+import {createNotifications} from './notifications.js';
 import {createRemoteJWKSet,jwtVerify} from 'jose';
 import {createApp} from './api.js';
 import {createRepository} from './repository.js';
-const required=['DATABASE_URL','NEON_AUTH_BASE_URL','NEON_AUTH_JWKS_URL','ADMIN_EMAIL','APP_ORIGINS'];
+const required=['DATABASE_URL','NEON_AUTH_BASE_URL','NEON_AUTH_JWKS_URL','ADMIN_EMAIL','APP_ORIGINS','VAPID_PUBLIC_KEY','VAPID_PRIVATE_KEY'];
 for(const key of required)if(!process.env[key])throw Error(`Missing ${key}`);
 const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,max:5,idleTimeoutMillis:10000,connectionTimeoutMillis:10000});
 attachDatabasePool(pool);
@@ -17,4 +18,5 @@ async function authenticate(token){
  const u=rows[0];if(!u||u.banned)return null;
  return {id:u.id,name:u.name,email:u.email,verified:u.emailVerified};
 }
-export default createApp({authenticate,repository:createRepository(pool,process.env.ADMIN_EMAIL),origins:process.env.APP_ORIGINS.split(',')});
+const notifications=createNotifications(pool,{publicKey:process.env.VAPID_PUBLIC_KEY,privateKey:process.env.VAPID_PRIVATE_KEY,subject:'mailto:'+process.env.ADMIN_EMAIL});
+export default createApp({authenticate,repository:createRepository(pool,process.env.ADMIN_EMAIL,notifications),origins:process.env.APP_ORIGINS.split(','),notifications,schedule:waitUntil});

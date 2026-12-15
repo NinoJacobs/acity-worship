@@ -1,0 +1,17 @@
+$kind: http-request
+url: "{{baseUrl}}/push/subscribe"
+method: POST
+auth:
+  type: noauth
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: '{}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Push registration requires authentication before input processing', () => pm.response.to.have.status(401));
+      pm.test('No subscription details are exposed', () => pm.expect(pm.response.json()).not.to.have.property('subscription'));
+order: 1800

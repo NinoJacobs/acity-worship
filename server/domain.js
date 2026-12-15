@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {rosterSnapshot} from './notification-events.js';
 import {ROLES,autoPlan,publish,eligible,setAvailability,roleName,hasAdminAccess} from '../dist/model.js';
 const roles=ROLES.map(r=>r.id),id=z.string().min(1).max(100),role=z.enum(roles);
 export class ApiError extends Error{constructor(status,message){super(message);this.status=status;}}
@@ -40,7 +41,7 @@ export function project(data,userId,revision){
    if(admin||u.id===userId)return structuredClone(u);
    const {email,availability,bio,...publicProfile}=u;return {...publicProfile,bio:bio||'',availability:{}};
   }),
-  services:data.services.map(s=>admin||(member&&s.published)?structuredClone(s):{id:s.id,title:s.title,date:s.date,time:s.time,rehearsal:s.rehearsal,location:s.location,notes:'',published:false,slots:[]}),
+  services:data.services.map(s=>admin||(member&&s.published)?((({lastPublishedRoster,...visible})=>structuredClone(visible))(s)):{id:s.id,title:s.title,date:s.date,time:s.time,rehearsal:s.rehearsal,location:s.location,notes:'',published:false,slots:[]}),
   activity:admin?structuredClone(data.activity):[],
  };
 }
@@ -70,14 +71,14 @@ export function applyCommand(data,actorId,raw){
   const existing=p.id?next.services.find(x=>x.id===p.id):null;if(p.id&&!existing)fail(404,'Service not found.');
   if(!existing&&next.services.length>=500)fail(409,'Archive older services before creating more.');
   const {roles:required,id:serviceId,...details}=p;
-  const s={...details,id:existing?.id||crypto.randomUUID(),published:false,slots:required.map(r=>{const old=existing?.slots.find(x=>x.role===r);return old?{...old,status:'draft'}:{id:crypto.randomUUID(),role:r,userId:null,status:'draft',locked:false};})};
+  const s={...details,...(existing?.lastPublishedRoster?{lastPublishedRoster:existing.lastPublishedRoster}:{}),id:existing?.id||crypto.randomUUID(),published:false,slots:required.map(r=>{const old=existing?.slots.find(x=>x.role===r);return old?{...old,status:'draft'}:{id:crypto.randomUUID(),role:r,userId:null,status:'draft',locked:false};})};
   if(existing)next.services[next.services.findIndex(x=>x.id===s.id)]=s;else next.services.push(s);break;
  }
  case 'assign':{const s=draft(),slot=slotFor(s),u=next.users.find(x=>x.id===p.userId);if(p.userId&&(!u||!eligible(next,s,slot.role,u)||s.slots.some(x=>x.id!==slot.id&&x.userId===p.userId)))fail(400,'This member is not eligible or is already assigned.');Object.assign(slot,{userId:p.userId,status:'draft',locked:Boolean(p.userId)});break;}
  case 'lock':{const slot=slotFor(draft());if(!slot.userId)fail(400,'Choose a member before keeping an assignment.');slot.locked=p.locked;break;}
  case 'autoplan':draft();try{next=autoPlan(next,p.serviceId);}catch(e){fail(400,e.message);}break;
- case 'publish':getService();try{next=publish(next,p.serviceId);}catch(e){fail(400,e.message);}break;
- case 'reopen':getService().published=false;break;
+ case 'publish':getService();try{next=publish(next,p.serviceId);const published=next.services.find(s=>s.id===p.serviceId);published.lastPublishedRoster=rosterSnapshot(published);}catch(e){fail(400,e.message);}break;
+ case 'reopen':{const s=getService();if(s.published&&!s.lastPublishedRoster)s.lastPublishedRoster=rosterSnapshot(s);s.published=false;break;}
  case 'respond':{if(actor.membership!=='approved')fail(403,'Church membership approval is required.');const s=getService(),slot=slotFor(s);if(!s.published||slot.userId!==actorId)fail(403,'You can only respond to your own published assignments.');if(p.response==='confirmed'&&!eligible(next,s,slot.role,actor))fail(400,'Mark yourself available before accepting this role.');slot.status=p.response;if(p.response==='declined'){next=setAvailability(next,actorId,s.date,'unavailable');}break;}
  }
  delete next.userId;

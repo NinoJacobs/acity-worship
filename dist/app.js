@@ -1,4 +1,4 @@
-import {ROLES,roleName,dateKey,parseDate,isAdmin,isSuperAdmin,hasAdminAccess,eligible,conflicts} from './model.js?v=roles1';
+import {ROLES,roleName,dateKey,parseDate,isAdmin,isSuperAdmin,hasAdminAccess,eligible,conflicts} from './model.js?v=notifications1';
 import {createAuthClient} from './auth-sdk.js';
 import config from './config.js';
 const authClient=createAuthClient(config.authUrl);
@@ -12,6 +12,7 @@ const format=(key,opts={day:'numeric',month:'long'})=>parseDate(key).toLocaleDat
 const weekday=key=>format(key,{weekday:'long'});
 const time=t=>{const [h,m]=t.split(':');return `${Number(h)%12||12}:${m} ${Number(h)<12?'AM':'PM'}`;};
 let state=null,view='overview',serviceId=null,teamFilter='all',search='',toastTimer;
+let notificationIds=new Set(),notificationInboxOpen=false,pushStatus='checking',pushConfig=null,swRegistration=null;
 const me=()=>state.users.find(u=>u.id===state.userId),admin=()=>isAdmin(state),superAdmin=()=>isSuperAdmin(state);
 const permissionLabel=u=>u.permission==='superadmin'?'Super admin':hasAdminAccess(u)?'Administrator':'Team member';
 const service=()=>state.services.find(s=>s.id===serviceId);
@@ -23,8 +24,8 @@ function button(text,action,style='button',extra=''){return `<button class="${st
 function render(){
  const u=me(),pending=state.users.filter(x=>x.membership==='pending').length;
  const title={overview:'Overview',services:'Services',team:'People & teams',availability:'My availability',profile:'My profile'}[view];
- $('#app').innerHTML=`<aside class="sidebar"><a class="brand" href="#" data-nav="overview"><span class="brand-mark">a<span>·</span></span><span>acity<small>WORSHIP & CREATIVE</small></span></a><button class="church-picker" data-action="church">${icon('users')}<span>Acity Church<small>Your church, your people</small></span>${icon('down')}</button><span class="nav-label">WORKSPACE</span><nav aria-label="Main navigation">${[['overview','grid','Overview'],['services','calendar','Services'],['team','users','People & teams'],['availability','clock','My availability'],['profile','sliders','My profile']].map(([key,ico,name])=>`<button data-nav="${key}" class="nav-item ${view===key?'active':''}" ${view===key?'aria-current="page"':''}>${icon(ico)}<span>${name}</span>${key==='team'&&admin()&&pending?`<b>${pending}</b>`:''}</button>`).join('')}</nav><div class="sidebar-bottom"><div class="sidebar-message">${icon('heart')}<p>Different gifts.<br><strong>One beautiful purpose.</strong></p></div><button class="sidebar-user" data-action="account">${avatar(u)}<span>${esc(u.name)}<small>${permissionLabel(u)}</small></span>${icon('down')}</button></div></aside><div class="main-shell"><header class="topbar"><div class="breadcrumbs"><span>Acity Church</span>${icon('chevron')}<strong>${title}</strong></div><div class="top-actions"><span class="live-label">${icon('lock')} Acity workspace</span><button class="top-user" data-action="account" aria-label="Account menu">${avatar(u,'small')}${icon('down')}</button></div></header><main id="content">${u.membership==='none'?joinBanner():u.membership==='pending'?`<div class="notice amber">${icon('clock')}<span>Your Acity membership is awaiting admin approval. You can set up your profile and availability now.</span></div>`:''}${serviceId?serviceView():view==='overview'?overview():view==='services'?servicesView():view==='team'?teamView():view==='availability'?availabilityView():profileView()}</main><footer class="page-footer"><span>Made for the people who make Sundays happen.</span><button data-action="refresh">Refresh workspace</button></footer></div><nav class="mobile-nav" aria-label="Mobile navigation">${[['overview','grid','Home'],['services','calendar','Services'],['team','users','People'],['availability','clock','Availability'],['profile','sliders','Profile']].map(([key,ico,name])=>`<button data-nav="${key}" class="${view===key?'active':''}">${icon(ico)}<span>${name}</span></button>`).join('')}</nav>`;
- bind();
+ $('#app').innerHTML=`<aside class="sidebar"><a class="brand" href="#" data-nav="overview"><span class="brand-mark">a<span>·</span></span><span>acity<small>WORSHIP & CREATIVE</small></span></a><button class="church-picker" data-action="church">${icon('users')}<span>Acity Church<small>Your church, your people</small></span>${icon('down')}</button><span class="nav-label">WORKSPACE</span><nav aria-label="Main navigation">${[['overview','grid','Overview'],['services','calendar','Services'],['team','users','People & teams'],['availability','clock','My availability'],['profile','sliders','My profile']].map(([key,ico,name])=>`<button data-nav="${key}" class="nav-item ${view===key?'active':''}" ${view===key?'aria-current="page"':''}>${icon(ico)}<span>${name}</span>${key==='team'&&admin()&&pending?`<b>${pending}</b>`:''}</button>`).join('')}</nav><div class="sidebar-bottom"><div class="sidebar-message">${icon('heart')}<p>Different gifts.<br><strong>One beautiful purpose.</strong></p></div><button class="sidebar-user" data-action="account">${avatar(u)}<span>${esc(u.name)}<small>${permissionLabel(u)}</small></span>${icon('down')}</button></div></aside><div class="main-shell"><header class="topbar"><div class="breadcrumbs"><span>Acity Church</span>${icon('chevron')}<strong>${title}</strong></div><div class="top-actions"><span class="live-label">${icon('lock')} Acity workspace</span><button class="notification-bell" data-action="notifications" aria-label="Notifications" title="Notifications">${icon('bell')}<span class="notification-count" id="notification-count" ${state.notifications?.unreadCount?'':'hidden'}>${Math.min(state.notifications?.unreadCount||0,99)}${(state.notifications?.unreadCount||0)>99?'+':''}</span></button><button class="top-user" data-action="account" aria-label="Account menu">${avatar(u,'small')}${icon('down')}</button></div></header><main id="content">${u.membership==='none'?joinBanner():u.membership==='pending'?`<div class="notice amber">${icon('clock')}<span>Your Acity membership is awaiting admin approval. You can set up your profile and availability now.</span></div>`:''}${serviceId?serviceView():view==='overview'?overview():view==='services'?servicesView():view==='team'?teamView():view==='availability'?availabilityView():profileView()}</main><footer class="page-footer"><span>Made for the people who make Sundays happen.</span><button data-action="refresh">Refresh workspace</button></footer></div><nav class="mobile-nav" aria-label="Mobile navigation">${[['overview','grid','Home'],['services','calendar','Services'],['team','users','People'],['availability','clock','Availability'],['profile','sliders','Profile']].map(([key,ico,name])=>`<button data-nav="${key}" class="${view===key?'active':''}">${icon(ico)}<span>${name}</span></button>`).join('')}</nav>`;
+ bind();updateBell();
 }
 function joinBanner(){return `<div class="join-banner"><div>${icon('heart')}<span><strong>There’s a place for you at Acity.</strong><small>Join our church team and share the gifts you love to use.</small></span></div>${button('Request to join','join','button light')}</div>`;}
 function heading(kicker,title,copy,actions=''){return `<div class="page-heading"><div><span class="eyebrow">${kicker}</span><h1>${title}</h1><p>${copy}</p></div>${actions?`<div class="heading-actions">${actions}</div>`:''}</div>`;}
@@ -67,8 +68,8 @@ function availabilityView(){
 function roleFields(u){return ROLES.map(r=>`<label class="skill-option"><input type="checkbox" name="roles" value="${r.id}" ${u.roles.includes(r.id)?'checked':''}><span class="skill-icon">${icon(r.icon)}</span><span><strong>${r.name}</strong><small>${r.group}</small></span><span class="custom-check">${icon('check')}</span></label>`).join('');}
 function profileView(){const u=me();return heading('THERE’S SOMETHING ONLY YOU BRING.','Your gifts belong here.','Choose the roles you enjoy serving in. Your admin will use them to plan the team.')+
  `<form id="profile-form"><div class="profile-layout"><section class="panel profile-details"><div class="profile-avatar">${avatar(u,'large')}<h2>${esc(u.name)}</h2><p>${esc(u.email)}</p>${badge(u.membership==='approved'?'Acity Church member':u.membership==='pending'?'Membership pending':'Not yet a member',u.membership==='approved'?'green':'amber')}</div><label>Full name<input name="name" required maxlength="60" value="${esc(u.name)}" autocomplete="name"></label><label>A little about you<textarea name="bio" maxlength="300" rows="3" placeholder="What do you love about serving?">${esc(u.bio)}</textarea></label><div class="notice small-notice">${icon('info')}<span>Your profile is saved securely to Acity’s shared workspace. Your email address is managed by the sign-in service.</span></div></section><section><div class="panel skills-panel"><div class="section-head"><div><h2>How do you love to serve?</h2><p>Pick all the instruments, vocals and production roles that fit.</p></div>${icon('music')}</div><div class="skill-grid">${roleFields(u)}</div><label class="primary-role">My preferred role<select name="primary" id="primary-role"><option value="">No preference</option>${u.roles.map(r=>`<option value="${r}" ${u.primary===r?'selected':''}>${roleName(r)}</option>`).join('')}</select><small>Auto-plan will favour this role when it can.</small></label></div><div class="profile-save"><p>${icon('lock')} Changes are saved to the church workspace.</p><button class="button" type="submit">Save my profile</button></div></section></div></form>`;}
-function modal(title,body,wide=false){const d=$('#modal');d.className=wide?'wide':'';d.innerHTML=`<div class="modal-head"><div><span class="eyebrow">ACITY WORSHIP</span><h2 id="modal-title">${title}</h2></div><button class="icon-button" data-action="close" aria-label="Close dialog">${icon('close')}</button></div>${body}`;if(!d.open)d.showModal();}
-function close(){$('#modal').close();}
+function modal(title,body,wide=false){notificationInboxOpen=false;const d=$('#modal');d.className=wide?'wide':'';d.innerHTML=`<div class="modal-head"><div><span class="eyebrow">ACITY WORSHIP</span><h2 id="modal-title">${title}</h2></div><button class="icon-button" data-action="close" aria-label="Close dialog">${icon('close')}</button></div>${body}`;if(!d.open)d.showModal();}
+function close(){notificationInboxOpen=false;$('#modal').close();}
 function error(message){const target=$('#form-error');if(target&&$('#modal').open)target.textContent=message;else toast(message);}
 function serviceDialog(edit=false){
  const s=edit?service():null;
@@ -97,7 +98,7 @@ async function mutate(type,payload){
  catch(e){if(e.status===409){state=await api('/state');close();render();}throw e;}
  finally{mutating=false;document.body.removeAttribute('aria-busy');}
 }
-async function refresh(){state=await api('/state');render();}
+async function refresh(){const latest=await api('/state');if(!state||latest.revision>=state.revision)state=latest;render();syncNotificationIds();}
 function accountDialog(){const u=me();modal('Your Acity account',`<div class="member-summary">${avatar(u,'large')}<h3>${esc(u.name)}</h3><p>${esc(u.email)}</p>${badge(permissionLabel(u),'green')}</div><p class="modal-intro">You’re signed in with a verified account. Your profile and church records are stored in Acity’s shared database.</p><div class="modal-actions">${button('Close','close','button secondary')}${button('Sign out','signout','button')}</div>`);}
 const adminActions=new Set(['create','edit-service','autoplan','generate','publish','confirm-publish','reopen','review-member','approve','reject','plan-next','pending']);
 async function action(name,b){
@@ -107,8 +108,14 @@ async function action(name,b){
  try{switch(name){
  case 'close':close();break;
  case 'account':accountDialog();break;
- case 'signout':{await authClient.signOut();state=null;authUser=null;close();authMode='signin';authScreen();break;}
- case 'refresh':await refresh();toast('Workspace refreshed.');break;
+ case 'signout':{try{await disableBrowserAlerts();}catch{}await authClient.signOut();notificationIds=new Set();pushConfig=null;pushStatus='checking';state=null;authUser=null;close();authMode='signin';authScreen();break;}
+ case 'notifications':await refreshInbox();notificationDialog();break;
+ case 'refresh-inbox':await refreshInbox();break;
+ case 'enable-alerts':await enableBrowserAlerts();notificationDialog();break;
+ case 'disable-alerts':await disableBrowserAlerts();notificationDialog();break;
+ case 'read-all':state.notifications=await api('/notifications/read',{method:'POST',body:JSON.stringify({all:true})});updateBell();notificationDialog();break;
+ case 'open-notification':await openNotification(b.dataset.notification);break;
+ case 'refresh':toast('Refreshing workspace…');await refresh();toast('Workspace refreshed.');break;
  case 'profile':nav('profile');break;
  case 'availability':nav('availability');break;
  case 'pending':teamFilter='pending';nav('team');break;
@@ -175,8 +182,64 @@ async function submitAuth(event){
 }
 async function boot(){
  $('#app').innerHTML='<main class="boot-screen"><span class="brand-mark">a<span>·</span></span><p>Opening your Acity workspace…</p></main>';
- try{const {data,error:sessionError}=await authClient.getSession();if(sessionError)throw Error(sessionError.message);authUser=data?.user;if(!authUser){authScreen();return;}state=await api('/state');view='overview';serviceId=null;render();}
+ try{const {data,error:sessionError}=await authClient.getSession();if(sessionError)throw Error(sessionError.message);authUser=data?.user;if(!authUser){authScreen();return;}state=await api('/state');view='overview';serviceId=null;syncNotificationIds();render();setupBrowserAlerts().catch(()=>{pushStatus='unavailable';if(notificationInboxOpen)notificationDialog();});await openNotificationFromUrl();}
  catch(e){if(e.code==='EMAIL_UNVERIFIED'){authMode='verify';authEmail=authUser?.email||'';authScreen(e.message);}else{authScreen(e.message);}}
 }
 window.addEventListener('focus',()=>{if(state&&!mutating&&!$('#modal').open&&!document.activeElement?.matches('input,textarea,select'))refresh().catch(()=>{});});
 boot();
+
+function syncNotificationIds(){notificationIds=new Set((state?.notifications?.items||[]).map(n=>n.id));}
+function updateBell(){const count=$('#notification-count');if(count){const n=state?.notifications?.unreadCount||0;count.hidden=!n;count.textContent=n>99?'99+':String(n);count.parentElement.setAttribute('aria-label',n?`Notifications, ${n} unread`:'Notifications');}}
+function notificationDialog(){
+ const inbox=state.notifications||{items:[],unreadCount:0};
+ let controls;
+ if(pushStatus==='foreground')controls=`<span>${icon('check')} Browser alerts are enabled while Acity is open. Background push is unavailable in this browser.</span>${button('Disable alerts','disable-alerts','text-button')}`;
+ else if(pushStatus==='enabled')controls=`<span>${icon('check')} Browser alerts are enabled on this device.</span>${button('Disable alerts','disable-alerts','text-button')}`;
+ else if(pushStatus==='blocked')controls=`<span>${icon('info')} Alerts are blocked in your browser. Allow notifications in this site's browser settings to enable them.</span>`;
+ else if(pushStatus==='unsupported')controls=`<span>${icon('info')} Your browser does not support Web Push here. On iPhone/iPad, add Acity to your Home Screen and open it there. Your bell inbox still works.</span>`;
+ else if(pushStatus==='checking')controls=`<span>${icon('clock')} Checking browser alert support…</span>`;
+ else controls=`<span>${icon('bell')} Receive browser alerts when you are rostered or have team updates. Notification previews contain no names or email addresses.</span>${button('Enable browser alerts','enable-alerts','button secondary small-button')}`;
+ modal('Your notifications',`<div class="notification-controls">${controls}</div><div class="notification-toolbar"><span>${inbox.unreadCount} unread</span><div>${button('Refresh','refresh-inbox','text-button')}${inbox.unreadCount?button('Mark all read','read-all','text-button'):''}</div></div><div class="notification-list">${inbox.items.length?inbox.items.map(n=>`<button class="notification-item ${n.readAt?'':'unread'}" data-action="open-notification" data-notification="${n.id}"><span class="notification-symbol">${icon(n.kind.startsWith('membership')?'users':n.kind==='access_changed'?'lock':'calendar')}</span><span><strong>${esc(n.title)}</strong><span>${esc(n.body)}</span><small>${new Date(n.createdAt).toLocaleString('en-ZA',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</small></span>${n.readAt?'':'<span class="unread-mark" aria-label="Unread"></span>'}</button>`).join(''):`<div class="empty-state">${icon('bell')}<h3>You’re all caught up.</h3><p>Roster assignments, membership updates and relevant team alerts will appear here.</p></div>`}</div><p class="field-hint">Showing your most recent 50 notifications from the last 90 days.</p>`,true);
+ notificationInboxOpen=true;
+}
+async function refreshInbox(){if(!state)return;const recipient=state.userId;const inbox=await api('/notifications');if(!state||state.userId!==recipient)return;const fresh=inbox.items.filter(n=>!n.readAt&&!notificationIds.has(n.id));state.notifications=inbox;syncNotificationIds();updateBell();if(notificationInboxOpen)notificationDialog();if(fresh.length){toast(fresh.length===1?fresh[0].title:`${fresh.length} new Acity notifications.`);if(pushStatus==='foreground')await showForegroundAlert(fresh[0]);}}
+async function openNotification(id){const n=state.notifications?.items.find(n=>n.id===id);if(!n){await refreshInbox();return;}state.notifications=await api('/notifications/read',{method:'POST',body:JSON.stringify({ids:[id]})});close();await refresh();if(n.serviceId){const s=state.services.find(s=>s.id===n.serviceId);if(s){serviceId=s.id;view='services';render();window.scrollTo(0,0);}else toast('This service is no longer available.');}else{if(n.view==='team'&&admin())teamFilter=n.kind==='membership_request'||n.kind==='pending_approvals'?'pending':'all';nav(n.view==='team'?'team':'overview');}}
+async function openNotificationFromUrl(){const params=new URLSearchParams(location.search),id=params.get('notification');if(id&&state.notifications?.items.some(n=>n.id===id)){await openNotification(id);return;}const service=params.get('service');if(service&&state.services.some(s=>s.id===service)){serviceId=service;view='services';render();}else if(['team','services','overview'].includes(params.get('view')))nav(params.get('view'));}
+async function setupBrowserAlerts(){
+ const recipient=state?.userId;if(!recipient)return;
+ if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)||!isSecureContext){pushStatus='unsupported';if(notificationInboxOpen)notificationDialog();return;}
+ if(Notification.permission==='denied'){pushStatus='blocked';if(notificationInboxOpen)notificationDialog();return;}
+ pushConfig=await api('/push/config');if(!pushConfig.enabled){pushStatus='unavailable';return;}
+ swRegistration=await navigator.serviceWorker.register(new URL('./sw.js',import.meta.url),{scope:new URL('./',import.meta.url).pathname,updateViaCache:'none'});
+ const existing=await swRegistration.pushManager.getSubscription();
+ const status=existing?await api('/push/status',{method:'POST',body:JSON.stringify({endpoint:existing.endpoint})}):{subscribed:false};if(!state||state.userId!==recipient)return;let foreground=false;try{foreground=localStorage.getItem('acity-foreground-alerts-'+state.userId)==='enabled';}catch{}pushStatus=status.subscribed?'enabled':foreground&&Notification.permission==='granted'?'foreground':'disabled';if(notificationInboxOpen)notificationDialog();
+}
+async function enableBrowserAlerts(){
+ if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){pushStatus='unsupported';return;}
+ // Called only by a user click; never prompt for permission during page loading.
+ const permission=await Notification.requestPermission();if(permission!=='granted'){pushStatus=permission==='denied'?'blocked':'disabled';return;}
+ if(!pushConfig||!swRegistration)await setupBrowserAlerts();if(!pushConfig?.enabled||!swRegistration)throw Error('Browser alerts are not available right now.');
+ await navigator.serviceWorker.ready;
+ const encoded=pushConfig.publicKey.replace(/-/g,'+').replace(/_/g,'/'),raw=atob(encoded+'='.repeat((4-encoded.length%4)%4));const applicationServerKey=Uint8Array.from(raw,c=>c.charCodeAt(0));
+ try{
+  let subscription=await swRegistration.pushManager.getSubscription();if(!subscription)subscription=await swRegistration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey});
+  try{await api('/push/subscribe',{method:'POST',body:JSON.stringify(subscription.toJSON())});}catch(e){if(e.status!==409||!e.message.includes('different account'))throw e;await subscription.unsubscribe();subscription=await swRegistration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey});await api('/push/subscribe',{method:'POST',body:JSON.stringify(subscription.toJSON())});}
+  pushStatus='enabled';try{localStorage.removeItem('acity-foreground-alerts-'+state.userId);}catch{}toast('Browser alerts enabled for this account on this device.');
+ }catch(e){
+  if(!state||Notification.permission!=='granted')throw e;
+  pushStatus='foreground';try{localStorage.setItem('acity-foreground-alerts-'+state.userId,'enabled');}catch{}toast('Background push is unavailable here. Browser alerts will work while Acity is open.');
+ }
+
+}
+async function disableBrowserAlerts(){try{localStorage.removeItem('acity-foreground-alerts-'+state.userId);}catch{}pushStatus='disabled';if('serviceWorker' in navigator){const registration=swRegistration||await navigator.serviceWorker.getRegistration(new URL('./',import.meta.url).href);const sub=await registration?.pushManager.getSubscription();if(sub){await sub.unsubscribe();await api('/push/unsubscribe',{method:'POST',body:JSON.stringify({endpoint:sub.endpoint})});}}pushStatus='disabled';}
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',async event=>{if(!state||!['acity-notification','acity-open-notification'].includes(event.data?.type))return;try{await refreshInbox();if(event.data.type==='acity-open-notification')await openNotification(event.data.id);}catch(e){toast(e.message);}});
+setInterval(()=>{if(state&&document.visibilityState==='visible'&&!mutating)refreshInbox().catch(()=>{});},60000);
+$('#modal').addEventListener('close',()=>notificationInboxOpen=false);
+
+async function showForegroundAlert(note){
+ if(!('Notification' in window)||Notification.permission!=='granted')return;
+ const title=note.kind==='roster_assigned'?'You’ve been rostered':note.kind==='membership_request'?'Membership approval needed':'Acity team update';
+ const options={body:'Open Acity Worship to review your notification.',tag:'acity-'+note.id,data:{id:note.id,view:note.view,serviceId:note.serviceId},icon:new URL('./favicon.svg',import.meta.url).href};
+ if(swRegistration)try{await swRegistration.showNotification(title,options);return;}catch{}
+ try{const notice=new Notification(title,options);notice.onclick=()=>{window.focus();openNotification(note.id).catch(e=>toast(e.message));notice.close();};}catch{}
+}

@@ -9,7 +9,7 @@
     "check": "node --check dist/app.js && node --check server/index.js && node --check server/domain.js",
     "build:auth": "node scripts/build-auth.mjs",
     "migrate": "node --env-file=.env.local scripts/migrate.mjs",
-    "deploy:backend": "neon deploy"
+    "deploy:backend": "neon deploy --env .env.local"
   },
   "dependencies": {
     "@neon/auth": "^0.8.2",
@@ -19,6 +19,7 @@
     "hono": "^4.13.27",
     "jose": "^6.3.1",
     "pg": "^8.23.1",
+    "web-push": "^4.0.0",
     "zod": "^4.6.7"
   }
 }

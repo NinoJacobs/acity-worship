@@ -1,5 +1,6 @@
 import {ApiError,ensureUser,applyCommand,project} from './domain.js';
-export function createRepository(pool,adminEmail){
+import {notificationEvents} from './notification-events.js';
+export function createRepository(pool,adminEmail,notifications){
  return {
   async admit(userId){const r=await pool.query(`INSERT INTO public.acity_request_limits (user_id) VALUES ($1)
    ON CONFLICT(user_id) DO UPDATE SET requests=CASE WHEN acity_request_limits.window_start < now()-interval '1 minute' THEN 1 ELSE acity_request_limits.requests+1 END,
@@ -10,10 +11,13 @@ export function createRepository(pool,adminEmail){
    const row=rows[0];if(!row)throw new ApiError(503,'The church workspace is being prepared. Please try again.');
    const current=Number(row.revision);let data=row.data;const {changed}=ensureUser(data,identity,adminEmail);
    if(command&&command.revision!==current)throw new ApiError(409,'Someone else updated the workspace. Refresh and review the latest changes before trying again.');
+   const before=command?structuredClone(data):null;
    if(command)data=applyCommand(data,identity.id,command);
    const revision=current+(changed||command?1:0);
    if(changed||command)await client.query("UPDATE public.acity_workspace SET revision=$1,data=$2,updated_at=now() WHERE id='acity'",[revision,JSON.stringify(data)]);
-   await client.query('COMMIT');return project(data,identity.id,revision);
+   if(command&&notifications)await notifications.insert(client,notificationEvents(before,data,identity.id,command,revision));
+   const result=project(data,identity.id,revision);if(notifications)result.notifications=await notifications.inbox(identity.id,client);
+   await client.query('COMMIT');return result;
   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}},
  };
 }

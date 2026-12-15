@@ -45,6 +45,25 @@ The API verifies the signed JWT's signature, issuer and expiration, then reads t
 
 The planner fills as many roles as possible using approved members who explicitly marked themselves available and have matching skills. It favours lighter workloads/preferred roles, preserves kept assignments, and prevents multiple same-day assignments. Publication requires a complete, conflict-free roster. Changing availability away from Available declines published assignments on that date.
 
+## Notifications
+
+Existing upcoming rosters and pending requests can be added once with `node --env-file=.env.local scripts/backfill-notifications.mjs`; it is safe to repeat. The bell holds each user's latest 50 notifications from the last 90 days. Read status is saved server-side across devices. Notifications include new/changed/removed roster assignments, membership requests and decisions, administrator access changes, confirmed/declined assignments, published rosters for other admins, and open roles after auto-planning. Admin-only items become inaccessible when access is revoked.
+
+Click the bell, then **Enable browser alerts** to opt in on a supported browser. Browsers/OS settings control delivery. On iPhone/iPad, install the site to the Home Screen and launch it there. If Web Push registration is blocked but notification permission is granted, the app clearly offers alerts while Acity is open. That opt-in preference is the only notification setting stored locally; it is cleared on sign-out. The inbox works even when browser alerts are disabled. Browser previews contain no names or email addresses. Click an alert to open the relevant service or team view.
+
+Web Push uses browser-managed push services and server-side VAPID credentials; no paid push provider or Google OAuth client is required. The worker handles push only and never caches account data or API responses. It is scoped to `/acity-worship/` on GitHub Pages. Signing out unsubscribes that browser. Up to eight devices are allowed per user.
+
+Notifications are committed with the church change in Postgres; a failed push does not lose the inbox entry. Delivery uses a durable outbox, at most three attempts within 24 hours, with later requests waking deferred retries. No always-on worker or periodic database job is added. Push send failures keep the inbox intact; three failed attempts do not trigger infinite retries. When the app is visible, its inbox refreshes once a minute; hidden tabs do not poll. This uses the existing Neon quotas.
+
+Before a backend deploy, prepare keys locally and preserve them across deployments:
+
+```sh
+node scripts/prepare-push-keys.mjs
+neon deploy --env .env.local
+```
+
+The generated `.env.push-keys` and `.env.local` files are ignored and private. `VAPID_PRIVATE_KEY` lives in the deployed Function environment, never in the frontend. The browser receives the public key only. Expired subscriptions are removed after push-service 404/410 responses. Subscription registration restricts endpoints to recognised browser push hosts to prevent arbitrary server-side requests.
+
 ## Local development and backend deployment
 
 Requires Node.js 24+, npm, Python 3 for the static dev server, and an authenticated Neon CLI for backend operations.
@@ -53,7 +72,8 @@ Requires Node.js 24+, npm, Python 3 for the static dev server, and an authentica
 npm ci
 neon link --project-id broad-tooth-28117009 --branch backend-setup -y
 # If the branch does not have its declared services yet, provision before env pull:
-neon deploy
+node scripts/prepare-push-keys.mjs
+neon deploy --env .env.local
 neon env pull
 npm run migrate
 node --env-file=.env.local scripts/configure-frontend.mjs
@@ -68,7 +88,8 @@ For a production backend update:
 
 ```sh
 neon checkout main
-neon deploy
+node scripts/prepare-push-keys.mjs
+neon deploy --env .env.local
 neon env pull
 npm run migrate
 node --env-file=.env.local scripts/configure-frontend.mjs
@@ -86,6 +107,10 @@ postman collection lint 'postman/collections/Acity API'
 postman collection run 'postman/collections/Acity API' -i health -i 'anonymous Workspace' -i 'invalid Token'
 ```
 
+- `tests/notifications.test.js`: notification routing, privacy previews, subscription validation, per-user API boundaries and encrypted Web Push request checks.
+- `tests/subscription-api.cjs`: live per-user subscription registration, unsubscribe isolation, concurrent ownership and endpoint-validation checks, with test endpoints cleaned up without sending provider messages.
+- `tests/service-worker-check.cjs`: simulated push event through a real registered worker and browser notification API.
+- `tests/push-roundtrip.cjs`: real staging publication-to-browser-alert check; uses background Web Push where available and verifies the explicitly labelled foreground fallback otherwise. Background provider delivery remains dependent on browser/OS support.
 - `tests/planner.test.js`: 10 planner and persistence invariants.
 - `tests/security.test.js`: 17 server authorization, data-projection, validation, CORS, rate-limit and super-admin delegation/revocation checks.
 - `tests/backend-browser.cjs`: actual hosted staging Auth/API/Postgres integration in two independent browser sessions: login, profiles, membership approval, service creation, planning, publication, responses, session restoration, sign-out, wrong-password feedback, private-data projection, invalid JWTs, simultaneous-write rejection, super-admin grants/revocations and delegated administrator service/roster management.

@@ -1,0 +1,12 @@
+$kind: http-request
+url: "{{baseUrl}}/push/config"
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Push configuration requires authentication', () => pm.response.to.have.status(401));
+      pm.test('No signing secret is exposed', () => pm.expect(pm.response.json()).not.to.have.property('privateKey'));
+order: 1900

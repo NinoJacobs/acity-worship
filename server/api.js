@@ -2,7 +2,7 @@ import {Hono} from 'hono';
 import {cors} from 'hono/cors';
 import {bodyLimit} from 'hono/body-limit';
 import {ApiError,commandSchema} from './domain.js';
-export function createApp({authenticate,repository,origins}){
+export function createApp({authenticate,repository,origins,notifications,schedule=promise=>promise.catch(()=>{})}){
  const app=new Hono();
  app.use('*',cors({origin:origin=>origins.includes(origin)?origin:undefined,allowMethods:['GET','POST','OPTIONS'],allowHeaders:['Authorization','Content-Type'],exposeHeaders:['Retry-After'],maxAge:600}));
  app.use('*',async(c,next)=>{c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');const origin=c.req.header('Origin');if(origin&&!origins.includes(origin))return c.json({error:'This origin is not allowed.'},403);await next();});
@@ -12,8 +12,16 @@ export function createApp({authenticate,repository,origins}){
  c.set('identity',user);if(!await repository.admit(user.id)){c.header('Retry-After','60');return c.json({error:'Too many requests. Please wait a minute.'},429);}await next();});
  app.use('*',bodyLimit({maxSize:32*1024,onError:c=>c.json({error:'Request is too large.'},413)}));
  app.get('/state',async c=>c.json(await repository.execute(c.get('identity'))));
- app.post('/commands',async c=>{let body;try{body=await c.req.json();}catch{return c.json({error:'Send a JSON command.'},400);}const parsed=commandSchema.safeParse(body);if(!parsed.success)return c.json({error:'Choose a valid command and workspace revision.'},400);return c.json(await repository.execute(c.get('identity'),parsed.data));});
+ app.post('/commands',async c=>{let body;try{body=await c.req.json();}catch{return c.json({error:'Send a JSON command.'},400);}const parsed=commandSchema.safeParse(body);if(!parsed.success)return c.json({error:'Choose a valid command and workspace revision.'},400);const result=await repository.execute(c.get('identity'),parsed.data);if(notifications)schedule(notifications.flush().catch(()=>console.error('Push delivery deferred; notification remains in the inbox.')));return c.json(result);});
+ if(notifications){
+  app.get('/notifications',async c=>{schedule(notifications.flush().catch(()=>{}));return c.json(await notifications.inbox(c.get('identity').id));});
+  app.post('/notifications/read',async c=>{const body=await parseBody(c);return c.json(await notifications.read(c.get('identity').id,body));});
+  app.get('/push/config',c=>c.json({enabled:notifications.enabled,publicKey:notifications.publicKey}));
+  for(const [path,method] of [['subscribe','subscribe'],['unsubscribe','unsubscribe'],['status','status']])app.post('/push/'+path,async c=>c.json(await notifications[method](c.get('identity').id,await parseBody(c))));
+ }
  app.notFound(c=>c.json({error:'Endpoint not found.'},404));
  app.onError((e,c)=>{if(e instanceof ApiError)return c.json({error:e.message},e.status);const ref=crypto.randomUUID();console.error('Acity API error',ref,e.name,e.code||'');return c.json({error:'The server could not complete this request. Please try again.',reference:ref},500);});
  return app;
 }
+
+async function parseBody(c){try{return await c.req.json();}catch{throw new ApiError(400,'Send a JSON request.');}}

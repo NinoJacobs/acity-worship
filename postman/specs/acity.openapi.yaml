@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Acity Worship API
-  version: 1.1.0
+  version: 1.2.0
   description: Single-church API. Verified Neon Auth identities own profiles and availability. Administrators and the protected super admin manage services, memberships and rosters. Only the designated super admin can grant or revoke administrator access for approved members. No client-supplied actor or permissions are trusted.
 servers:
   - url: https://br-broad-fire-bhn2rfhk-acityapi.compute.c-10.eu-central-1.aws.neon.tech
@@ -65,7 +65,132 @@ paths:
           description: Request body is too large.
         '429':
           description: Per-user request limit reached. Retry-After specifies seconds.
+  /notifications:
+    get:
+      operationId: getNotifications
+      description: Returns the caller's most recent 50 notifications and unread count. Admin-only items are hidden immediately after admin access is revoked. Targets are derived from the verified identity.
+      responses:
+        '200':
+          description: Object with items and unreadCount.
+        '401':
+          description: Sign-in required.
+  /notifications/read:
+    post:
+      operationId: readNotifications
+      description: Marks only the caller's notifications read. Accepts {all:true} or {ids:[UUID,...]}; ids belonging to others are never modified.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationRead'
+      responses:
+        '200':
+          description: Updated caller inbox.
+        '400':
+          description: Invalid read command.
+  /push/config:
+    get:
+      operationId: getPushConfig
+      description: Returns enabled and the public VAPID key only. The private key is never sent to the browser.
+      responses:
+        '200':
+          description: Push capability and public application server key.
+  /push/subscribe:
+    post:
+      operationId: subscribeBrowser
+      description: Registers a browser Web Push subscription for the verified caller. Requires endpoint and keys.p256dh/keys.auth. Only recognised HTTPS browser push services are accepted. Maximum eight devices per user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushSubscription'
+      responses:
+        '200':
+          description: Browser subscribed.
+        '400':
+          description: Unsupported endpoint or invalid encryption keys.
+        '409':
+          description: Device limit reached or this browser belongs to another account.
+  /push/status:
+    post:
+      operationId: browserPushStatus
+      description: Given {endpoint}, reports whether this browser is subscribed for the current caller. Does not expose another person's subscription.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushEndpoint'
+      responses:
+        '200':
+          description: subscribed boolean.
+  /push/unsubscribe:
+    post:
+      operationId: unsubscribeBrowser
+      description: Given {endpoint}, removes only the verified caller's subscription. Used before sign-out or disabling browser alerts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushEndpoint'
+      responses:
+        '200':
+          description: Browser alerts disabled for this subscription.
 components:
+  schemas:
+    NotificationRead:
+      type: object
+      additionalProperties: false
+      properties:
+        all:
+          type: boolean
+          enum: [true]
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+      oneOf:
+        - required: [all]
+        - required: [ids]
+    PushEndpoint:
+      type: object
+      additionalProperties: false
+      required: [endpoint]
+      properties:
+        endpoint:
+          type: string
+          format: uri
+          maxLength: 4096
+          description: HTTPS endpoint on a recognised browser push service; arbitrary HTTP targets are rejected.
+    PushSubscription:
+      type: object
+      additionalProperties: false
+      required: [endpoint, keys]
+      properties:
+        endpoint:
+          type: string
+          format: uri
+          maxLength: 4096
+        expirationTime:
+          type: number
+          nullable: true
+        keys:
+          type: object
+          additionalProperties: false
+          required: [p256dh, auth]
+          properties:
+            p256dh:
+              type: string
+              description: Base64url-encoded 65-byte browser public encryption key.
+            auth:
+              type: string
+              description: Base64url-encoded 16-byte browser authentication secret.
   securitySchemes:
     bearerAuth:
       type: http

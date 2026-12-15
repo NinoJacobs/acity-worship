@@ -1,0 +1,12 @@
+$kind: http-request
+url: "{{baseUrl}}/notifications"
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Notifications require authentication', () => pm.response.to.have.status(401));
+      pm.test('No inbox data is exposed', () => pm.expect(pm.response.json()).not.to.have.property('items'));
+order: 1700
