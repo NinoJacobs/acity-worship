@@ -2,7 +2,7 @@
 
 The production API consumer credentials are configured in **macOS Keychain**, under service `acity-worship/praisecharts/main`, with accounts `consumer-key` and `consumer-secret`. They are injected into the Neon Function's server-only runtime environment when deploying. They are not stored in source, GitHub, frontend files, or `.env` files.
 
-The provider request-token check returned HTTP 200 with a confirmed production callback. This verifies the application credentials, not a person's library access. Each approved member still authorizes their own account from **Songs → Connect PraiseCharts**.
+The provider request-token check returned HTTP 200 with a confirmed production callback. This verifies the application credentials, not a person's library access. The same app key and secret serve all of Acity. Ordinary members use the shared song library without a PraiseCharts connection. Only an administrator importing through the API authorizes their own PraiseCharts account. Live catalog and library requests signed with the consumer key/secret alone both returned HTTP 401, confirming that these app credentials do not grant account/library access by themselves.
 
 ## Developer registration reference
 
@@ -58,10 +58,10 @@ When rotating credentials, update the corresponding entries in **Keychain Access
 
 ## Connect and use
 
-1. Sign in to Acity as an approved member and open **Songs → PraiseCharts**.
-2. Select **Connect my PraiseCharts account**. Sign in and choose the library on PraiseCharts' own authorization screen.
+1. As an administrator importing songs, sign in to Acity and open **Songs → Set up imports**. Ordinary members use **Songs → View shared resources** with no connection prompt.
+2. Select **Authorize PraiseCharts imports**. Sign in and choose the library on PraiseCharts' own authorization screen.
 3. Return in the same browser and Acity account within ten minutes. Acity exchanges the one-time verifier on the backend.
-4. Search your library or the catalog. Admins can choose **Add to Acity**, review the song fields, set a key, and save its public resource link. Members can search and open results but cannot change the shared song library.
+4. Search your library or the catalog. Admins can choose **Add to Acity**, review the song fields, set a key, and save its public resource link. Ordinary members open saved song resources from the shared library and service song lists, without linking a separate account. They can also browse the public PraiseCharts catalog on its website. They cannot change the shared Acity library.
 5. Disconnect in Acity to delete stored tokens and pending requests. You may also revoke the authorization on PraiseCharts.
 
 This version imports **metadata and public arrangement links**, not purchased PDFs, lyrics, audio or signed download links. Access to purchased resources stays on PraiseCharts. Direct file imports would require a further implementation respecting each person's library authorization and the provider's approved sharing terms; linking one administrator does not grant everyone their purchased content.
