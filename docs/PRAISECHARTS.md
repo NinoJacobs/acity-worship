@@ -82,3 +82,20 @@ Download requests re-fetch the caller’s current chart entitlements, validate t
 References: [API reference](https://developer.praisecharts.com/api), [per-user authorization rules](https://developer.praisecharts.com/guides/authorization/key-concepts), [API usage agreement](https://www.praisecharts.com/company/praisecharts-api-usage-agreement/).
 
 The browser test covers original-key autofill, changing the saved key, selected-key PDF download with the expected filename, unavailable-chart feedback and mobile layout. Unit tests cover download ownership, rechecking entitlements, trusted download routes, selected-key validation, binary signatures and size limits.
+
+
+## Service songs: team downloads
+
+Every approved member who can view a published service can choose **Service songs → Download chart**, select an available key and chart, and download it. The viewer does not need a PraiseCharts account or connection. Admins can also download from draft services. The service must still contain that song, and membership/publication are checked on every request.
+
+The church owner's already-authorized PraiseCharts account imports service charts in the background when service songs or their resource links change. Imported PDF/ZIP files are stored privately in the existing Neon database, deduplicated across services by arrangement/key/file. Viewer downloads read those private Acity copies; they never reuse an administrator's provider token to make a viewer's request. The first request can show **Preparing charts** while an import finishes. Pending imports resume on subsequent service-chart requests. No additional paid hosting or always-on scheduler is provisioned.
+
+All provider-available musical keys are imported, within the existing 25 MB per-file limit and a 128 MiB total private chart-storage cap. Files no longer referenced by any service are pruned when the setlists change. Charts in past services remain available while referenced. Nothing is published to GitHub Pages or anonymously accessible. The church remains responsible for the copying permissions of its purchased resources, as with other team chart imports; no purchases are made automatically.
+
+For existing services after deployment, prepare their private charts with:
+
+```sh
+node --env-file=.env.local scripts/prepare-service-charts.mjs
+```
+
+`tests/service-charts.test.js` covers service/song scoping, publication, approval, revocation, snapshot handling and private API responses. `tests/service-charts-browser.cjs` exercises the real staging database/API and a member browser with synthetic PDF files, including import/storage, selected-key download, no provider account, filenames, unchanged saved key, and draft/anonymous/wrong-song rejection.

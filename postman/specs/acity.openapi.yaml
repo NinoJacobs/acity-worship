@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Acity Worship API
-  version: 1.5.0
+  version: 1.6.0
   description: Single-church API. Verified Neon Auth identities own profiles and availability. Administrators and the protected super admin manage services, memberships and rosters. Only the designated super admin can grant or revoke administrator access for approved members. No client-supplied actor or permissions are trusted.
 servers:
   - url: https://br-broad-fire-bhn2rfhk-acityapi.compute.c-10.eu-central-1.aws.neon.tech
@@ -111,6 +111,80 @@ paths:
       responses:
         '200':
           description: Disconnected from Acity.
+  /services/{serviceId}/songs/{songId}/resources:
+    parameters:
+      - in: path
+        name: serviceId
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: songId
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: serviceSongCharts
+      description: Lists private imported charts available to the authenticated approved service viewer. Members require a published service; admins may access drafts. No personal PraiseCharts connection is required. Missing charts queue background imports under the church owner's existing authorization.
+      responses:
+        '200':
+          description: arrangementId, keys (each with key and files), preparing and error. Preparation may still be in progress.
+        '401':
+          description: Sign-in required.
+        '403':
+          description: Membership approval or service visibility required.
+        '404':
+          description: Service or attached song no longer exists.
+  /services/{serviceId}/songs/{songId}/download:
+    parameters:
+      - in: path
+        name: serviceId
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: songId
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: downloadServiceSongChart
+      description: Downloads a private imported service chart in the selected key. Rechecks live service visibility, membership and song attachment. The arrangement is derived server-side from that service song. No PraiseCharts tokens or requests are needed from the viewer, and the saved song key is unchanged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [key, fileId]
+              properties:
+                key:
+                  type: string
+                  maxLength: 20
+                fileId:
+                  type: string
+                  pattern: '^[a-f0-9]{64}$'
+      responses:
+        '200':
+          description: Private PDF/ZIP attachment with no-store and Content-Disposition headers.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Sign-in required.
+        '403':
+          description: Service visibility or approval revoked.
+        '404':
+          description: Service song no longer exists.
+        '409':
+          description: The selected chart is not prepared yet.
   /integrations/praisecharts/resources:
     get:
       operationId: praiseChartsResources

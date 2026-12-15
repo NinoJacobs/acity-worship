@@ -57,3 +57,26 @@ CREATE TABLE IF NOT EXISTS public.acity_praisecharts_pending (
   expires_at timestamptz NOT NULL
 );
 REVOKE ALL ON public.acity_praisecharts_connections, public.acity_praisecharts_pending FROM PUBLIC;
+
+-- Private imported service files. Browser access is authorized against the live
+-- service and membership on every request; no files are published to Pages.
+CREATE TABLE IF NOT EXISTS public.acity_service_chart_imports (
+  arrangement_id text PRIMARY KEY,
+  status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','working','ready','failed')),
+  manifest jsonb,
+  error text,
+  lease_until timestamptz,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS public.acity_service_chart_files (
+  arrangement_id text NOT NULL REFERENCES public.acity_service_chart_imports(arrangement_id) ON DELETE CASCADE,
+  key_name text NOT NULL,
+  file_id text NOT NULL,
+  name text NOT NULL DEFAULT 'Chart',
+  filename text NOT NULL,
+  content_type text NOT NULL CHECK(content_type IN ('application/pdf','application/zip')),
+  content bytea NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(arrangement_id,key_name,file_id)
+);
+REVOKE ALL ON public.acity_service_chart_imports,public.acity_service_chart_files FROM PUBLIC;

@@ -1,0 +1,1 @@
+export function praiseChartsArrangementId(song){try{const u=new URL(song.resourceUrl);if(!['praisecharts.com','www.praisecharts.com'].includes(u.hostname)||u.protocol!=='https:')return null;return u.pathname.match(/^\/(?:songs\/details\/|song-library\/)?(\d{1,20})(?:\/|$)/)?.[1]||null;}catch{return null;}}
