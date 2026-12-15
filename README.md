@@ -28,7 +28,7 @@ Changing availability away from Available after a roster is published declines t
 
 **No real login is enabled.** Email and Google sign-in are visibly disabled previews, not working account flows. There is no auth backend, user database, email delivery, or synchronization across devices. Example people and addresses are fictitious. All changes live in this browser’s local storage. **Reset demo** restores the sample data. Never use this prototype for private or real church records: demo role switching is not a security boundary.
 
-The hosted preview starts owner-private under the Sites platform’s access policy; that platform gate is separate from application login. A church-wide launch needs real authentication, server-side membership/administrator authorization, shared persistence, an explicitly designated administrator, and production Google OAuth/email configuration.
+The public preview is hosted on GitHub Pages at https://ninojacobs.github.io/acity-worship/ and opens without any login. The original private Sites preview is a separate deployment. A church-wide launch needs real authentication, server-side membership/administrator authorization, shared persistence, an explicitly designated administrator, and production Google OAuth/email configuration.
 
 No Neon project or other backend infrastructure was provisioned for this demo.
 
@@ -40,6 +40,6 @@ No Neon project or other backend infrastructure was provisioned for this demo.
 - `tests/planner.test.js`: planner and transition invariants, including maximum matching, approval, availability, conflicts, fairness, publication and persistence.
 - `tests/browser-check.cjs`: full browser journey and responsive checks. Uses a separately installed Playwright module: `PLAYWRIGHT_MODULE=/absolute/path/to/playwright node tests/browser-check.cjs`.
 
-Sites serves the tracked `dist/` directory. `.openai/hosting.json` retains the Site identity. No build or runtime dependencies are needed.
+GitHub Actions tests and publishes the tracked `dist/` directory to GitHub Pages on pushes to `main`. `.openai/hosting.json` retains the original private Site identity. No build or runtime dependencies are needed.
 
 Inspiration: [Planning Center’s auto-scheduling workflow](https://help.planningcenter.com/en/142881-auto-schedule-your-team.html), adapted into a small Acity-only demo.
