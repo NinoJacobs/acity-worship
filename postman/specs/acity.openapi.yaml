@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Acity Worship API
-  version: 1.4.0
+  version: 1.5.0
   description: Single-church API. Verified Neon Auth identities own profiles and availability. Administrators and the protected super admin manage services, memberships and rosters. Only the designated super admin can grant or revoke administrator access for approved members. No client-supplied actor or permissions are trusted.
 servers:
   - url: https://br-broad-fire-bhn2rfhk-acityapi.compute.c-10.eu-central-1.aws.neon.tech
@@ -111,6 +111,70 @@ paths:
       responses:
         '200':
           description: Disconnected from Acity.
+  /integrations/praisecharts/resources:
+    get:
+      operationId: praiseChartsResources
+      description: Lists PDF/ZIP charts and musical keys available to the verified caller's own authorized PraiseCharts account. Never returns provider download URLs or tokens.
+      parameters:
+        - in: query
+          name: arrangementId
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{1,20}$'
+      responses:
+        '200':
+          description: arrangementId and keys array, each with key and files (id, name, fileType). An empty array means no available charts.
+        '401':
+          description: Sign-in required.
+        '409':
+          description: Authorize the caller's provider account first.
+  /integrations/praisecharts/download:
+    post:
+      operationId: praiseChartsDownload
+      description: Rechecks current provider entitlements for the caller, validates the selected key and file ID, and serves a private PDF/ZIP attachment. Does not purchase resources, store files, or change the song's saved key. Provider URLs and SKUs are derived on the server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [arrangementId, key, fileId]
+              properties:
+                arrangementId:
+                  type: string
+                  pattern: '^\d{1,20}$'
+                key:
+                  type: string
+                  maxLength: 20
+                fileId:
+                  type: string
+                  pattern: '^[a-f0-9]{64}$'
+      responses:
+        '200':
+          description: Private attachment with Content-Disposition and no-store headers. PDF/ZIP signature checked; maximum 25 MB.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Invalid arrangement, chart or key.
+        '401':
+          description: Sign-in required.
+        '403':
+          description: Chart or key is no longer available to the caller.
+        '409':
+          description: Authorize the caller's provider account first.
+        '413':
+          description: Chart exceeds 25 MB.
+        '502':
+          description: Provider error or unexpected file format.
   /integrations/praisecharts/search:
     get:
       operationId: praiseChartsSearch
@@ -137,7 +201,7 @@ paths:
             maximum: 1000
       responses:
         '200':
-          description: items with id, title, artist, key, resourceUrl and owned, plus from offset.
+          description: items with id, title, artist, key, resourceUrl and owned, plus from offset. The key is the original key reported for that arrangement, or empty when unavailable.
         '409':
           description: Connect your own provider account first.
         '424':

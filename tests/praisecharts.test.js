@@ -77,8 +77,51 @@ test('search requests a small metadata projection instead of oversized full arra
  const pc=createPraiseCharts(pool,{...settings,fetcher:async url=>{
   const query=new URL(url).searchParams;assert.equal(query.get('q'),'Goodness of God');assert.equal(query.has('product_types[]'),false);
   if(!query.getAll('arr_includes[]').includes('details.title'))return Response.json({padding:'x'.repeat(2_000_001)});
-  assert.deepEqual(query.getAll('arr_includes[]'),['details.artists.names','details.title','id']);
+  assert.deepEqual(query.getAll('arr_includes[]'),['details.artists.names','details.original_key','details.title','id']);
   return Response.json({arrangements:{items:[{id:123,details:{title:'Goodness of God',artists:{names:['Artist']}}}]}});
  }});
  const result=await pc.search('alice',{q:'Goodness of God',scope:'catalog'});assert.equal(result.items[0].title,'Goodness of God');assert.equal(result.items[0].artist,'Artist');
+});
+
+test('imports only the reported original key for each specific arrangement',()=>{
+ const raw={arrangements:{items:[
+  {id:1,details:{title:'Song',original_key:'Ab',keys:['C','D','G']}},
+  {id:2,details:{title:'Song (another artist)',original_key:'G'}},
+  {id:3,details:{title:'Minor arrangement',original_key:'F#m'}},
+  {id:4,details:{title:'Unicode flat',original_key:'B♭'}},
+  {id:5,details:{title:'Missing original',keys:['C','D']}},
+  {id:6,details:{title:'Unknown original',original_key:null}},
+  {id:7,details:{title:'Invalid original',original_key:'<script>bad</script>'}},
+ ]}};
+ assert.deepEqual(normaliseSearch(raw).items.map(x=>x.key),['Ab','G','F#m','B♭','','','']);
+});
+
+test('download choices contain only owned-provider chart routes with explicit musical keys',async()=>{
+ const {chartChoices,publicChartChoices}=await import('../server/praisecharts-downloads.js');
+ const file={product_type:'sheet_music',file_type:'pdf',name:'Chord Chart',download:'https://api.praisecharts.com/v1.0/download?skus[]=123-W&keys[]=Ab'};
+ const choices=chartChoices({G:[file,{...file,download:'https://attacker.example/secret'},{...file,download:'https://api.praisecharts.com/v1.0/download?skus[]=999-W'},{...file,file_type:'html'}],none:[file],Ab:[file]},'123');
+ assert.equal(choices.length,2);assert.equal(new URL(choices[0].url).searchParams.get('keys[]'),'G');assert.equal(new URL(choices[0].url).hostname,'api.praisecharts.com');
+ const result=publicChartChoices(choices);assert.deepEqual(result.keys.map(x=>x.key),['G','Ab']);assert.doesNotMatch(JSON.stringify(result),/https:|download|skus/);
+});
+test('downloads use the caller’s current entitlements and selected key without exposing tokens',async()=>{
+ const pool=fakePool(),vault=tokenVault(encryptionKey);pool.accounts.set('alice',{encrypted_token:vault.seal({key:'private-access',secret:'private-secret'},'alice:account')});
+ let owned=true,downloads=0;const pc=createPraiseCharts(pool,{...settings,fetcher:async(url,options)=>{
+  if(url.includes('/import-arrangement/'))return Response.json(owned?{G:[{product_type:'sheet_music',file_type:'pdf',name:'Chord Chart',download:'https://api.praisecharts.com/v1.0/download?skus[]=123-W&keys[]=G'}],Ab:[{product_type:'sheet_music',file_type:'pdf',name:'Chord Chart',download:'https://api.praisecharts.com/v1.0/download?skus[]=123-W&keys[]=Ab'}]}:{});
+  downloads++;assert.equal(new URL(url).hostname,'api.praisecharts.com');assert.equal(new URL(url).searchParams.get('keys[]'),'G');assert.equal(options.redirect,'error');assert.match(options.headers.Authorization,/private-access/);return new Response('%PDF-1.7\nTest chart',{headers:{'Content-Type':'application/pdf'}});
+ }});
+ const resources=await pc.resources('alice',{arrangementId:'123'});const file=resources.keys.find(x=>x.key==='G').files[0];
+ const result=await pc.download('alice',{arrangementId:'123',key:'G',fileId:file.id});assert.equal(result.type,'application/pdf');assert.match(result.filename,/-G\.pdf$/);assert.equal(result.bytes.subarray(0,5).toString(),'%PDF-');assert.equal(downloads,1);
+ await assert.rejects(()=>pc.resources('bob',{arrangementId:'123'}),/Authorize PraiseCharts/);
+ await assert.rejects(()=>pc.download('alice',{arrangementId:'123',key:'Ab',fileId:file.id}),/not available/);assert.equal(downloads,1);
+ owned=false;await assert.rejects(()=>pc.download('alice',{arrangementId:'123',key:'G',fileId:file.id}),/not available/);assert.equal(downloads,1);
+ await assert.rejects(()=>pc.download('alice',{arrangementId:'123',key:'G',fileId:file.id,url:'https://attacker.example'}),/Choose a chart/);
+ const app=createApp({authenticate:async()=>({id:'alice',verified:true}),repository:{admit:async()=>true},origins:['https://acity.example'],praisecharts:pc});let response=await app.request('/integrations/praisecharts/download',{method:'POST'});assert.equal(response.status,401);
+ owned=true;response=await app.request('/integrations/praisecharts/download',{method:'POST',headers:{Authorization:'Bearer token','Content-Type':'application/json',Origin:'https://acity.example'},body:JSON.stringify({arrangementId:'123',key:'G',fileId:file.id})});assert.equal(response.status,200);assert.equal(response.headers.get('Content-Type'),'application/pdf');assert.match(response.headers.get('Content-Disposition'),/-G\.pdf/);assert.equal(response.headers.get('Cache-Control'),'no-store');assert.match(response.headers.get('Access-Control-Expose-Headers'),/Content-Disposition/i);
+});
+test('chart responses are size-bounded and must contain an actual PDF or ZIP',async()=>{
+ const {readChart}=await import('../server/praisecharts-downloads.js');
+ await assert.rejects(()=>readChart(new Response('123456789',{headers:{'Content-Length':'9'}}),8),e=>e.status===413);
+ await assert.rejects(()=>readChart(new Response('123456789'),8),e=>e.status===413);
+ await assert.rejects(()=>readChart(new Response('<html>Login page</html>',{headers:{'Content-Type':'application/pdf'}})),/did not return/);
+ const result=await readChart(new Response(Uint8Array.from([80,75,3,4,0,0])));assert.equal(result.extension,'zip');
 });

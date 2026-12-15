@@ -4,7 +4,7 @@ import {bodyLimit} from 'hono/body-limit';
 import {ApiError,commandSchema} from './domain.js';
 export function createApp({authenticate,repository,origins,notifications,praisecharts,schedule=promise=>promise.catch(()=>{})}){
  const app=new Hono();
- app.use('*',cors({origin:origin=>origins.includes(origin)?origin:undefined,allowMethods:['GET','POST','OPTIONS'],allowHeaders:['Authorization','Content-Type'],exposeHeaders:['Retry-After'],maxAge:600}));
+ app.use('*',cors({origin:origin=>origins.includes(origin)?origin:undefined,allowMethods:['GET','POST','OPTIONS'],allowHeaders:['Authorization','Content-Type'],exposeHeaders:['Retry-After','Content-Disposition'],maxAge:600}));
  app.use('*',async(c,next)=>{c.header('Cache-Control','no-store');c.header('X-Content-Type-Options','nosniff');const origin=c.req.header('Origin');if(origin&&!origins.includes(origin))return c.json({error:'This origin is not allowed.'},403);await next();});
  if(praisecharts)app.get('/integrations/praisecharts/callback',c=>{c.header('Referrer-Policy','no-referrer');return c.redirect(praisecharts.callback(new URL(c.req.url).searchParams),303);});
  app.get('/health',c=>c.json({ok:true,service:'acity-worship-api'}));
@@ -23,6 +23,8 @@ export function createApp({authenticate,repository,origins,notifications,praisec
  if(praisecharts){
   const root='/integrations/praisecharts';
   app.get(root+'/status',async c=>c.json(await praisecharts.status(c.get('identity').id)));
+  app.get(root+'/resources',async c=>c.json(await praisecharts.resources(c.get('identity').id,c.req.query())));
+  app.post(root+'/download',async c=>{const file=await praisecharts.download(c.get('identity').id,await parseBody(c));c.header('Content-Type',file.type);c.header('Content-Disposition',`attachment; filename="${file.filename}"`);c.header('Content-Length',String(file.bytes.length));return c.body(file.bytes);});
   app.get(root+'/search',async c=>c.json(await praisecharts.search(c.get('identity').id,c.req.query())));
   for(const method of ['start','complete','disconnect'])app.post(root+'/'+method,async c=>c.json(await praisecharts[method](c.get('identity').id,method==='disconnect'?undefined:await parseBody(c))));
  }

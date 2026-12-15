@@ -1,4 +1,5 @@
 import OAuth from 'oauth-1.0a';
+import {resourceInput,downloadInput,chartChoices,publicChartChoices,readChart,chartFilename} from './praisecharts-downloads.js';
 import {createHmac,createHash,randomBytes,createCipheriv,createDecipheriv} from 'node:crypto';
 import {z} from 'zod';
 import {ApiError} from './domain.js';
@@ -29,9 +30,11 @@ export function normaliseSearch(raw){
   const id=String(row.id??row.catalog_item_id??''),d=row.details||{},title=d.title||row.title;
   if(!/^\d{1,20}$/.test(id)||typeof title!=='string'||!title.trim()||seen.has(id))continue;seen.add(id);
   let artists=d.artists?.names??d.artists??row.artists??[];if(!Array.isArray(artists))artists=typeof artists==='string'?[artists]:[];
+  const originalKey=typeof d.original_key==='string'?d.original_key.trim():'';
+  const key=/^[A-G](?:[#b♯♭])?(?:m| major| minor)?$/i.test(originalKey)?originalKey:'';
   const artist=artists.map(a=>typeof a==='string'?a:a?.name||'').filter(Boolean).join(' / ').slice(0,120);
   // Save a public arrangement page, never an account token or signed download URL.
-  items.push({id,title:title.slice(0,120),artist,key:'',resourceUrl:`https://www.praisecharts.com/songs/details/${id}`,owned});
+  items.push({id,title:title.slice(0,120),artist,key,resourceUrl:`https://www.praisecharts.com/songs/details/${id}`,owned});
  }
  return {items};
 }
@@ -41,9 +44,10 @@ export function createPraiseCharts(pool,{consumerKey,consumerSecret,encryptionKe
  const approved=async(userId)=>{const r=await pool.query("SELECT 1 FROM public.acity_workspace w,jsonb_array_elements(w.data->'users') u WHERE w.id='acity' AND u->>'id'=$1::text AND u->>'membership'='approved'",[userId]);if(!r.rows.length)throw new ApiError(403,'Acity membership approval is required to connect PraiseCharts.');};
  const request=async(path,{method='GET',token,extra={}}={})=>{
   const url=API+path;let response;try{response=await fetcher(url,{method,headers:{...oauthHeaders({consumerKey,consumerSecret,url,method,token,extra}),Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(15000)});}catch{throw new ApiError(502,'PraiseCharts could not be reached. Please try again later.');}
-  if(!response.ok){if([401,403].includes(response.status))throw new ApiError(424,'PraiseCharts did not authorize this request. Check your access or reconnect your account.');throw new ApiError(502,'PraiseCharts could not complete this request. Please try again later.');}
+  if(!response.ok){if(response.status===404&&path.startsWith('/v1.0/library/import-arrangement/'))return {};if([401,403].includes(response.status))throw new ApiError(424,'PraiseCharts did not authorize this request. Check your access or reconnect your account.');throw new ApiError(502,'PraiseCharts could not complete this request. Please try again later.');}
   const text=await response.text();if(text.length>2_000_000)throw new ApiError(502,'PraiseCharts returned too much data. Narrow your search.');try{return JSON.parse(text);}catch{if(path.startsWith('/oauth/'))return text;throw new ApiError(502,'PraiseCharts returned an unexpected response.');}
  };
+ const accountToken=async userId=>{const r=await pool.query('SELECT encrypted_token FROM public.acity_praisecharts_connections WHERE user_id=$1',[userId]);if(!r.rows.length)throw new ApiError(409,'Authorize PraiseCharts imports before downloading charts from your purchased library.');return vault.open(r.rows[0].encrypted_token,userId+':account');};
  const locked=async(userId,fn)=>{const client=await pool.connect();try{await client.query('BEGIN');await client.query("SET LOCAL statement_timeout='20s'");await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['praisecharts:'+userId]);const value=await fn(client);await client.query('COMMIT');return value;}catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}};
  return {
   enabled,
@@ -61,10 +65,19 @@ export function createPraiseCharts(pool,{consumerKey,consumerSecret,encryptionKe
     await client.query('INSERT INTO public.acity_praisecharts_connections(user_id,encrypted_token) VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET encrypted_token=excluded.encrypted_token,connected_at=now()',[userId,vault.seal({key:access.key,secret:access.secret},userId+':account')]);await client.query('DELETE FROM public.acity_praisecharts_pending WHERE user_id=$1',[userId]);return {connected:true};});
   },
   async disconnect(userId){return locked(userId,async client=>{await client.query('DELETE FROM public.acity_praisecharts_pending WHERE user_id=$1',[userId]);await client.query('DELETE FROM public.acity_praisecharts_connections WHERE user_id=$1',[userId]);return {connected:false};});},
+  async resources(userId,raw){configured();await approved(userId);const p=resourceInput.safeParse(raw);if(!p.success)throw new ApiError(400,'Choose a valid PraiseCharts arrangement.');const token=await accountToken(userId),files=chartChoices(await request('/v1.0/library/import-arrangement/'+p.data.arrangementId,{token}),p.data.arrangementId);return {arrangementId:p.data.arrangementId,...publicChartChoices(files)};},
+  async download(userId,raw){configured();await approved(userId);const p=downloadInput.safeParse(raw);if(!p.success)throw new ApiError(400,'Choose a chart and an available key.');const {arrangementId:id,key,fileId}=p.data,token=await accountToken(userId);
+   // Recheck the caller's current entitlements and derive the download URL only
+   // from provider-owned metadata. Client URLs and SKUs are never accepted.
+   const files=chartChoices(await request('/v1.0/library/import-arrangement/'+id,{token}),id),file=files.find(x=>x.key===key&&x.id===fileId);if(!file)throw new ApiError(403,'This chart or key is not available in your PraiseCharts library. Open PraiseCharts to check access.');
+   let response;try{response=await fetcher(file.url,{headers:{...oauthHeaders({consumerKey,consumerSecret,url:file.url,token}),Accept:'application/pdf,application/zip'},redirect:'error',signal:AbortSignal.timeout(30000)});}catch{throw new ApiError(502,'PraiseCharts could not deliver the chart. Please try again or open it on PraiseCharts.');}
+   if(!response.ok){await response.body?.cancel();if([401,403,404].includes(response.status))throw new ApiError(403,'PraiseCharts has not granted access to this chart in the selected key. Check your purchases on PraiseCharts.');throw new ApiError(502,'PraiseCharts could not complete the chart download. Please try again later.');}
+   const result=await readChart(response);return {...result,filename:chartFilename(id,file,result.extension)};
+  },
   async search(userId,raw){configured();await approved(userId);const p=z.object({q:z.string().trim().min(2).max(120),scope:z.enum(['library','catalog']).default('library'),from:z.coerce.number().int().min(0).max(1000).default(0)}).strict().safeParse(raw);if(!p.success)throw new ApiError(400,'Search with 2–120 characters.');
    const r=await pool.query('SELECT encrypted_token FROM public.acity_praisecharts_connections WHERE user_id=$1',[userId]);if(!r.rows.length)throw new ApiError(409,'Connect your own PraiseCharts account first.');const token=vault.open(r.rows[0].encrypted_token,userId+':account');const q=new URLSearchParams({q:p.data.q,limit:'20',from:String(p.data.from)});
    // Ask for metadata only: full arrangement products can exceed megabytes.
-   for(const field of ['details.artists.names','details.title','id'])q.append('arr_includes[]',field);
+   for(const field of ['details.artists.names','details.original_key','details.title','id'])q.append('arr_includes[]',field);
    return {...normaliseSearch(await request('/v1.0/'+p.data.scope+'/search?'+q,{token})),from:p.data.from};
   },
  };
