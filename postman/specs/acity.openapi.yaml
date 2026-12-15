@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
   title: Acity Worship API
-  version: 1.0.0
-  description: Single-church API. Verified Neon Auth identities own profiles and availability. Only administrators manage services, memberships and rosters. No client-supplied actor or permissions are trusted.
+  version: 1.1.0
+  description: Single-church API. Verified Neon Auth identities own profiles and availability. Administrators and the protected super admin manage services, memberships and rosters. Only the designated super admin can grant or revoke administrator access for approved members. No client-supplied actor or permissions are trusted.
 servers:
   - url: https://br-broad-fire-bhn2rfhk-acityapi.compute.c-10.eu-central-1.aws.neon.tech
 security:
@@ -44,10 +44,10 @@ paths:
                   minimum: 0
                 type:
                   type: string
-                  enum: [profile, join, availability, approve, reject, service, assign, lock, autoplan, publish, reopen, respond]
+                  enum: [profile, join, availability, approve, reject, permission, service, assign, lock, autoplan, publish, reopen, respond]
                 payload:
                   type: object
-                  description: Command-specific fields validated by server/domain.js. Actor, email, membership and permission cannot be set by profile commands.
+                  description: Command-specific fields validated by server/domain.js. Actor, email, membership and permission cannot be set by profile commands. The permission command requires super-admin access and payload {userId, permission}, where permission is admin or member. The super-admin account cannot be changed.
       responses:
         '200':
           description: Authorized workspace projection after committed update.
@@ -56,7 +56,7 @@ paths:
         '401':
           description: Missing or invalid identity token.
         '403':
-          description: Unverified email, unapproved membership or missing administrator permission.
+          description: Unverified email, unapproved membership, missing administrator permission, or a permission change attempted without super-admin access.
         '404':
           description: Service, member or assignment not found.
         '409':

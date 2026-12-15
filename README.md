@@ -13,7 +13,7 @@ The public GitHub Pages frontend now uses a real hosted backend. Church records 
 3. Set up your profile, choose your instruments/vocals/production roles, and request to join Acity.
 4. The church administrator approves new members before they can be scheduled or read the team directory.
 
-The verified account **ninojacobs1@gmail.com** is the initial administrator and automatically has Acity membership. It must be created by its owner with their own password. The application never grants administrator rights based on a browser-supplied email or role.
+The verified account **ninojacobs1@gmail.com** is the protected **super admin** and automatically has Acity membership. Existing accounts are upgraded automatically on their next authenticated workspace request. It must be created by its owner with their own password. The application never grants administrator rights based on a browser-supplied email or role.
 
 Email sign-in, verification-code entry, code resend, password reset and sign-out are implemented. Email currently uses Neon's managed shared sender. Configure church-owned custom SMTP in Neon Auth before a full production rollout, as required by Neon's production checklist. No application mailer credentials were invented or added. Roster publishing creates requests inside the app; it does not send roster-notification emails.
 
@@ -37,7 +37,7 @@ The API verifies the signed JWT's signature, issuer and expiration, then reads t
 
 - Every write is a named command validated on the server; arbitrary workspace uploads are not accepted.
 - Members edit only their own profile, availability and assignment responses.
-- Only the verified designated administrator can approve members or create, assign, plan, reopen and publish services.
+- Only approved **admins or the super admin** can approve members or create, assign, plan, reopen and publish services. Only the protected super admin can grant or revoke admin access for approved members, using **Make admin / Remove admin** in People & teams or a member profile. The super-admin role cannot be removed or assigned to another account through the app. Revocation is enforced on the next API request, even with an existing login token.
 - Unapproved users receive only their own profile and service-date metadata. Approved members receive the directory and published rosters without other members' email addresses or availability. Admins can inspect those fields for planning.
 - One transactional JSONB workspace row holds Acity records; writes use a row lock and revision comparison. A stale write returns **409** and the UI refreshes for review rather than replaying or overwriting changes.
 - Authenticated requests are limited to 120 per user per minute using a shared database counter. CORS permits the GitHub Pages origin and the documented local preview origins. CORS is not treated as authentication.
@@ -87,8 +87,8 @@ postman collection run 'postman/collections/Acity API' -i health -i 'anonymous W
 ```
 
 - `tests/planner.test.js`: 10 planner and persistence invariants.
-- `tests/security.test.js`: 10 server authorization, data-projection, validation, CORS and rate-limit checks.
-- `tests/backend-browser.cjs`: actual hosted staging Auth/API/Postgres integration in two independent browser sessions: login, profiles, membership approval, service creation, planning, publication, responses, session restoration, sign-out, wrong-password feedback, private-data projection, invalid JWTs and simultaneous-write rejection.
+- `tests/security.test.js`: 17 server authorization, data-projection, validation, CORS, rate-limit and super-admin delegation/revocation checks.
+- `tests/backend-browser.cjs`: actual hosted staging Auth/API/Postgres integration in two independent browser sessions: login, profiles, membership approval, service creation, planning, publication, responses, session restoration, sign-out, wrong-password feedback, private-data projection, invalid JWTs, simultaneous-write rejection, super-admin grants/revocations and delegated administrator service/roster management.
 - `tests/browser-check.cjs`: signed-out production frontend smoke and mobile layout checks; no fake-user login.
 - `postman/specs/acity.openapi.yaml`: the authoritative HTTP contract.
 - `postman/collections/Acity API`: reusable requests and anonymous-access assertions, with no saved access tokens.

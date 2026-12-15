@@ -40,7 +40,9 @@ export function seed(today=new Date()){
  services[0].slots[0]={...services[0].slots[0],userId:'maya',locked:true};
  return {version:1,userId:'maya',users,services,activity:[],createdAt:new Date().toISOString()};
 }
-export function isAdmin(state){return state.users.find(u=>u.id===state.userId)?.permission==='admin';}
+export function hasAdminAccess(user){return user?.membership==='approved'&&['admin','superadmin'].includes(user.permission);}
+export function isAdmin(state){return hasAdminAccess(state.users.find(u=>u.id===state.userId));}
+export function isSuperAdmin(state){const user=state.users.find(u=>u.id===state.userId);return user?.membership==='approved'&&user.permission==='superadmin';}
 export const approved=u=>u.membership==='approved';
 export function bookedElsewhere(state,service,userId){return state.services.some(s=>s.id!==service.id&&s.date===service.date&&s.slots.some(slot=>slot.userId===userId&&slot.status!=='declined'));}
 export function eligible(state,service,role,user){return approved(user)&&user.roles.includes(role)&&user.availability[service.date]==='available'&&!bookedElsewhere(state,service,user.id);}
