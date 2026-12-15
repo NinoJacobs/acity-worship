@@ -1,0 +1,10 @@
+$kind: collection
+name: Acity API
+description: Verified identities, church membership approval and server-side roster management.
+variables:
+  - key: baseUrl
+    value: https://br-broad-fire-bhn2rfhk-acityapi.compute.c-10.eu-central-1.aws.neon.tech
+  - key: bearerToken
+    value: ""
+auth:
+  type: noauth

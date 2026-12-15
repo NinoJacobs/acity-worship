@@ -1,0 +1,11 @@
+$kind: http-request
+description: Loads or creates the caller's profile. Unapproved members see only their own profile and service dates. Approved members see team roles and published rosters. Admins see pending requests, email addresses, draft rosters and activity.
+url: "{{baseUrl}}/state"
+method: GET
+settings: {}
+order: 2000
+
+auth:
+  type: bearer
+  credentials:
+    token: "{{bearerToken}}"

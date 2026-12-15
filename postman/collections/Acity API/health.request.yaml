@@ -1,0 +1,18 @@
+$kind: http-request
+description: ""
+url: "{{baseUrl}}/health"
+method: GET
+settings: {}
+order: 1000
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('API responds successfully', () => pm.response.to.have.status(200));
+      pm.test('Only service health is exposed', () => {
+        const data = pm.response.json();
+        pm.expect(data.ok).to.equal(true);
+        pm.expect(data).not.to.have.property('users');
+      });

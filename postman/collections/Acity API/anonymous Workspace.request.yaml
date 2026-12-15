@@ -1,0 +1,17 @@
+$kind: http-request
+url: "{{baseUrl}}/state"
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Anonymous visitors cannot read church records', () => pm.response.to.have.status(401));
+      pm.test('No church records are returned', () => {
+        const data = pm.response.json();
+        pm.expect(data.error).to.be.a('string');
+        pm.expect(data).not.to.have.property('users');
+        pm.expect(data).not.to.have.property('services');
+      });
+order: 1500

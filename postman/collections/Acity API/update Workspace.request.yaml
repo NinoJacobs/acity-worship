@@ -1,0 +1,21 @@
+$kind: http-request
+description: Atomically validates permissions, input, planning constraints and the workspace revision before committing. A stale revision causes 409; reload and review before retrying. No automatic replay of mutations.
+url: "{{baseUrl}}/commands"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "revision": 3407,
+      "type": "approve",
+      "payload": {}
+    }
+settings: {}
+order: 3000
+
+auth:
+  type: bearer
+  credentials:
+    token: "{{bearerToken}}"

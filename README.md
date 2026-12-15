@@ -1,45 +1,102 @@
 # Acity Worship
 
-A Planning Center-inspired worship and creative team planning demo, exclusively for Acity Church. Built as a dependency-free static app with responsive desktop and mobile layouts.
+A worship and creative team planner exclusively for Acity Church.
 
-## Run
+**Site:** https://ninojacobs.github.io/acity-worship/
+
+The public GitHub Pages frontend now uses a real hosted backend. Church records are no longer stored in browser local storage. The old demo-switching controls are removed; no sample people or rosters are imported into production.
+
+## Accounts and church membership
+
+1. Choose **Create an account** and enter your own email and password.
+2. Verify your email with the code delivered by Neon Auth.
+3. Set up your profile, choose your instruments/vocals/production roles, and request to join Acity.
+4. The church administrator approves new members before they can be scheduled or read the team directory.
+
+The verified account **ninojacobs1@gmail.com** is the initial administrator and automatically has Acity membership. It must be created by its owner with their own password. The application never grants administrator rights based on a browser-supplied email or role.
+
+Email sign-in, verification-code entry, code resend, password reset and sign-out are implemented. Email currently uses Neon's managed shared sender. Configure church-owned custom SMTP in Neon Auth before a full production rollout, as required by Neon's production checklist. No application mailer credentials were invented or added. Roster publishing creates requests inside the app; it does not send roster-notification emails.
+
+**Google sign-in remains disabled pending Acity-owned OAuth credentials.** Exact callback URL and setup steps are in [docs/GOOGLE-LOGIN.md](docs/GOOGLE-LOGIN.md). It does not use OpenAI login.
+
+## Infrastructure
+
+- Frontend: GitHub Pages; GitHub Actions installs dependencies, rebuilds the auth SDK, runs checks and planner/security tests, then deploys `dist/`.
+- Backend: Neon Function **acityapi**, Node.js 24, Frankfurt (`aws-eu-central-1`).
+- Database: Neon Postgres, project **acity-worship** (`broad-tooth-28117009`), production branch **main** (`br-broad-fire-bhn2rfhk`).
+- Identity: Neon Managed Better Auth, verified email/password, branch-specific users and sessions.
+- API: `https://br-broad-fire-bhn2rfhk-acityapi.compute.c-10.eu-central-1.aws.neon.tech`
+- Auth: `https://ep-soft-poetry-bhz0vch2.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth`
+- Development/test branch: **backend-setup** (`br-icy-sky-bhl9kugv`), isolated from production accounts and records.
+
+Uses the existing Neon account's free plan; no paid upgrade or separate always-on machine was configured. Compute scales down when idle. The original private ChatGPT Sites demo is a separate, older deployment; GitHub Pages is the current application.
+
+## Permissions, privacy and persistence
+
+The API verifies the signed JWT's signature, issuer and expiration, then reads the current identity and email-verification/ban state from Managed Auth. Unauthenticated and unverified callers cannot read or modify the workspace. A signed-out browser clears the current app view; already-issued JWTs remain valid until their short expiration, as with Managed Auth generally.
+
+- Every write is a named command validated on the server; arbitrary workspace uploads are not accepted.
+- Members edit only their own profile, availability and assignment responses.
+- Only the verified designated administrator can approve members or create, assign, plan, reopen and publish services.
+- Unapproved users receive only their own profile and service-date metadata. Approved members receive the directory and published rosters without other members' email addresses or availability. Admins can inspect those fields for planning.
+- One transactional JSONB workspace row holds Acity records; writes use a row lock and revision comparison. A stale write returns **409** and the UI refreshes for review rather than replaying or overwriting changes.
+- Authenticated requests are limited to 120 per user per minute using a shared database counter. CORS permits the GitHub Pages origin and the documented local preview origins. CORS is not treated as authentication.
+- Parameters use SQL bindings; request bodies are limited to 32 KiB. Database credentials and provider secrets never enter the frontend or repository.
+
+The planner fills as many roles as possible using approved members who explicitly marked themselves available and have matching skills. It favours lighter workloads/preferred roles, preserves kept assignments, and prevents multiple same-day assignments. Publication requires a complete, conflict-free roster. Changing availability away from Available declines published assignments on that date.
+
+## Local development and backend deployment
+
+Requires Node.js 24+, npm, Python 3 for the static dev server, and an authenticated Neon CLI for backend operations.
 
 ```sh
+npm ci
+neon link --project-id broad-tooth-28117009 --branch backend-setup -y
+# If the branch does not have its declared services yet, provision before env pull:
+neon deploy
+neon env pull
+npm run migrate
+node --env-file=.env.local scripts/configure-frontend.mjs
+npm run build:auth
 npm run dev
 # http://127.0.0.1:5180
-npm test
-npm run check
 ```
 
-## Explore the demo
+`.neon` and `.env*` are ignored. `dist/config.js` contains public service URLs only. Confirm it points to **main** before publishing a production frontend. Do not run the staging-account or staging-reset scripts on production; they explicitly reject other branches.
 
-Use the avatar at the top right to **Switch demo user**.
+For a production backend update:
 
-- **Maya Jacobs — administrator:** create services, choose required roles, approve membership requests, manually assign people, auto-plan a draft and publish the roster.
-- **Sarah Williams — member:** choose musical and production roles in My profile, set availability, then accept or decline published scheduling requests on the overview.
-- **Jordan Taylor — new member:** request to join Acity, choose roles and availability, then switch to Maya to approve the request in People & teams.
-- **Nathan Dube:** starts with a membership request waiting for review.
+```sh
+neon checkout main
+neon deploy
+neon env pull
+npm run migrate
+node --env-file=.env.local scripts/configure-frontend.mjs
+# Preserve/enable googleEnabled only after configuring Acity-owned Google credentials.
+```
 
-The planner uses approved members with explicitly available dates and the required skills. Each person can fill at most one role across a whole day. It maximizes the number of filled roles, then favours lower workloads and preferred roles. Kept assignments remain fixed; invalid kept assignments must be corrected before generation. Unfilled roles remain open, and publication requires a complete, conflict-free roster.
+Review `neon config plan` before changing existing infrastructure. Schema creation is idempotent. Backend deployment uses the local authenticated Neon CLI; GitHub Actions handles only the frontend and has no Neon credentials.
 
-Changing availability away from Available after a roster is published declines that member’s assignment. The administrator can reopen the roster and plan a replacement. Membership requests cannot be scheduled until approved.
+## Verification and contract
 
-## Demo boundaries
+```sh
+npm run check
+npm test
+postman collection lint 'postman/collections/Acity API'
+postman collection run 'postman/collections/Acity API' -i health -i 'anonymous Workspace' -i 'invalid Token'
+```
 
-**No real login is enabled.** Email and Google sign-in are visibly disabled previews, not working account flows. There is no auth backend, user database, email delivery, or synchronization across devices. Example people and addresses are fictitious. All changes live in this browser’s local storage. **Reset demo** restores the sample data. Never use this prototype for private or real church records: demo role switching is not a security boundary.
+- `tests/planner.test.js`: 10 planner and persistence invariants.
+- `tests/security.test.js`: 10 server authorization, data-projection, validation, CORS and rate-limit checks.
+- `tests/backend-browser.cjs`: actual hosted staging Auth/API/Postgres integration in two independent browser sessions: login, profiles, membership approval, service creation, planning, publication, responses, session restoration, sign-out, wrong-password feedback, private-data projection, invalid JWTs and simultaneous-write rejection.
+- `tests/browser-check.cjs`: signed-out production frontend smoke and mobile layout checks; no fake-user login.
+- `postman/specs/acity.openapi.yaml`: the authoritative HTTP contract.
+- `postman/collections/Acity API`: reusable requests and anonymous-access assertions, with no saved access tokens.
 
-The public preview is hosted on GitHub Pages at https://ninojacobs.github.io/acity-worship/ and opens without any login. The original private Sites preview is a separate deployment. A church-wide launch needs real authentication, server-side membership/administrator authorization, shared persistence, an explicitly designated administrator, and production Google OAuth/email configuration.
+The staging browser check needs an installed Playwright module and ignored staging-only test credentials:
 
-No Neon project or other backend infrastructure was provisioned for this demo.
+```sh
+PLAYWRIGHT_MODULE=/absolute/path/to/playwright node tests/backend-browser.cjs
+```
 
-## Files and verification
-
-- `dist/app.js`: interface and demo workflows.
-- `dist/model.js`: seed data, matching algorithm, eligibility and publication rules.
-- `dist/style.css`: responsive layout and visual system.
-- `tests/planner.test.js`: planner and transition invariants, including maximum matching, approval, availability, conflicts, fairness, publication and persistence.
-- `tests/browser-check.cjs`: full browser journey and responsive checks. Uses a separately installed Playwright module: `PLAYWRIGHT_MODULE=/absolute/path/to/playwright node tests/browser-check.cjs`.
-
-GitHub Actions tests and publishes the tracked `dist/` directory to GitHub Pages on pushes to `main`. `.openai/hosting.json` retains the original private Site identity. No build or runtime dependencies are needed.
-
-Inspiration: [Planning Center’s auto-scheduling workflow](https://help.planningcenter.com/en/142881-auto-schedule-your-team.html), adapted into a small Acity-only demo.
+Email delivery to a real inbox and the Google consent flow require owner verification/configuration; automated tests do not claim to prove delivery or production Google sign-in. Neon documentation: [production checklist](https://neon.com/docs/auth/production-checklist), [OAuth configuration](https://neon.com/docs/auth/guides/setup-oauth).

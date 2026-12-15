@@ -1,0 +1,4 @@
+workflows:
+  syncSpecToCollection:
+    - spec: ../postman/specs/acity.openapi.yaml
+      collection: ../postman/collections/Acity API

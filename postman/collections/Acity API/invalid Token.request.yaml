@@ -1,0 +1,14 @@
+$kind: http-request
+url: "{{baseUrl}}/state"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: invalid-token
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Invalid token cannot authenticate', () => pm.response.to.have.status(401));
+      pm.test('Church data remains private', () => pm.expect(pm.response.json()).not.to.have.property('users'));
+order: 1600
