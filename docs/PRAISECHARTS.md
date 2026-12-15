@@ -1,8 +1,10 @@
 # PraiseCharts for Acity
 
-The connection is prepared. **It is not activated:** Acity does not yet have a PraiseCharts API consumer key and secret. Production displays this state explicitly under **Songs → PraiseCharts**. Do not enter your PraiseCharts password into Acity or any environment file.
+The production API consumer credentials are configured in **macOS Keychain**, under service `acity-worship/praisecharts/main`, with accounts `consumer-key` and `consumer-secret`. They are injected into the Neon Function's server-only runtime environment when deploying. They are not stored in source, GitHub, frontend files, or `.env` files.
 
-## Request developer access
+The provider request-token check returned HTTP 200 with a confirmed production callback. This verifies the application credentials, not a person's library access. Each approved member still authorizes their own account from **Songs → Connect PraiseCharts**.
+
+## Developer registration reference
 
 Contact **developers@praisecharts.com**, the contact listed in their [API reference](https://developer.praisecharts.com/api). This is a request template to copy and send yourself; no email has been sent:
 
@@ -25,18 +27,13 @@ Optional staging callback (separate app credentials are preferable):
 https://br-icy-sky-bhl9kugv-acityapi.compute.c-10.eu-central-1.aws.neon.tech/integrations/praisecharts/callback
 ```
 
-## Configure the approved credentials privately
+## Deploy with credentials from the vault
 
-The ignored, mode-600 file `.env.praisecharts` is prepared locally. Add only the provider-issued values to these existing fields:
+The committed `scripts/praisecharts-keychain.mjs` reads the two production credentials through the macOS Keychain API. Its subprocess output is captured in memory. `scripts/deploy-backend.mjs` passes them only in the deployment process environment; it never puts them in command-line arguments or files.
 
-```dotenv
-PRAISECHARTS_CONSUMER_KEY=
-PRAISECHARTS_CONSUMER_SECRET=
-```
+The ignored `.env.praisecharts` contains the separate token-encryption key only. The environment preparation script refuses a file containing nonempty consumer credentials. Keep `PRAISECHARTS_ENCRYPTION_KEY` unchanged; losing or rotating it requires affected users to reconnect. Back it up in your password manager.
 
-Keep the generated `PRAISECHARTS_ENCRYPTION_KEY` in that file unchanged. It is an independent random AES-256 key used to encrypt user authorization tokens. Back it up in your password manager. Losing or rotating it requires affected users to reconnect. Neither it nor the consumer secret belongs in GitHub, frontend configuration, chat, or screenshots.
-
-Then run from the project directory:
+Run from the project directory on this Mac:
 
 ```sh
 neon checkout main
@@ -44,10 +41,20 @@ neon env pull
 node scripts/prepare-push-keys.mjs
 node scripts/prepare-praisecharts.mjs
 npm run migrate
-neon deploy --env .env.local
+npm run deploy:backend
 ```
 
-The preparation script copies private settings into ignored `.env.local` and derives the correct branch callback. The deployment stores secrets in the Neon Function environment. GitHub Pages continues serving only static files and has no provider credentials. Missing consumer credentials leave the connection disabled; they are not replaced with test values.
+Use **npm run deploy:backend** for production deployments. It loads Keychain credentials into memory and avoids disabling the integration on later updates. A machine without those Keychain entries will fail the production deployment instead of silently removing the credentials. Staging deployments do not receive production consumer credentials.
+
+To verify that the provider accepts the production credentials without linking a person's account:
+
+```sh
+node --env-file=.env.local scripts/verify-praisecharts.mjs
+```
+
+This prints HTTP status and callback confirmation only; it does not print tokens, keys, or secrets. It creates an unused temporary provider request token, not a purchase or an account grant.
+
+When rotating credentials, update the corresponding entries in **Keychain Access**, then redeploy. Do not add replacement credentials to `.env` files or GitHub. GitHub Actions deploys the static frontend only and has no PraiseCharts credentials.
 
 ## Connect and use
 
@@ -68,6 +75,6 @@ This version imports **metadata and public arrangement links**, not purchased PD
 - Membership is checked for each provider operation. Disconnect remains available even if membership has been removed. Calls are bounded by the existing authenticated rate limit and a 15-second provider timeout.
 - No purchases or subscriptions are made by this setup. Any API commercial terms need confirmation from PraiseCharts.
 
-`tests/praisecharts.test.js` checks reference OAuth signatures, signed callbacks, encrypted storage, tampering, user/browser binding, expiry/replay, disabled configuration, permission checks and metadata filtering using simulated provider responses. `tests/praisecharts-storage.mjs` verifies encrypted storage and the one-time authorization lifecycle against the real staging database with a simulated provider. Browser tests cover the pending setup screen and simulated connected flows. **Real PraiseCharts authorization and metadata compatibility remain unverified until credentials are issued.**
+`tests/praisecharts.test.js` checks reference OAuth signatures, signed callbacks, encrypted storage, tampering, user/browser binding, expiry/replay, disabled configuration, permission checks and metadata filtering using simulated provider responses. `tests/praisecharts-storage.mjs` verifies encrypted storage and the one-time authorization lifecycle against the real staging database with a simulated provider. Browser tests cover the pending setup screen and simulated connected flows. **The real provider request-token/callback check is verified. A complete user authorization, library response compatibility and resource access still require the user to connect their PraiseCharts account.**
 
 References: [API reference](https://developer.praisecharts.com/api), [per-user authorization rules](https://developer.praisecharts.com/guides/authorization/key-concepts), [API usage agreement](https://www.praisecharts.com/company/praisecharts-api-usage-agreement/).

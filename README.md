@@ -60,7 +60,7 @@ Before a backend deploy, prepare keys locally and preserve them across deploymen
 ```sh
 node scripts/prepare-push-keys.mjs
 node scripts/prepare-praisecharts.mjs
-neon deploy --env .env.local
+npm run deploy:backend
 ```
 
 The generated `.env.push-keys` and `.env.local` files are ignored and private. `VAPID_PRIVATE_KEY` lives in the deployed Function environment, never in the frontend. The browser receives the public key only. Expired subscriptions are removed after push-service 404/410 responses. Subscription registration restricts endpoints to recognised browser push hosts to prevent arbitrary server-side requests.
@@ -75,7 +75,7 @@ neon link --project-id broad-tooth-28117009 --branch backend-setup -y
 # If the branch does not have its declared services yet, provision before env pull:
 node scripts/prepare-push-keys.mjs
 node scripts/prepare-praisecharts.mjs
-neon deploy --env .env.local
+npm run deploy:backend
 neon env pull
 npm run migrate
 node --env-file=.env.local scripts/configure-frontend.mjs
@@ -92,7 +92,7 @@ For a production backend update:
 neon checkout main
 node scripts/prepare-push-keys.mjs
 node scripts/prepare-praisecharts.mjs
-neon deploy --env .env.local
+npm run deploy:backend
 neon env pull
 npm run migrate
 node --env-file=.env.local scripts/configure-frontend.mjs
@@ -145,4 +145,4 @@ Additional verification: `tests/planning-updates.test.js` covers rolling dates, 
 
 ## PraiseCharts connection
 
-**Songs → PraiseCharts** provides a per-user OAuth connection, library/catalog search and admin-reviewed song metadata/link import. Account linking stays disabled until PraiseCharts issues Acity developer credentials. The private token-encryption key is generated locally and stored in the Neon Function environment; encrypted user tokens stay outside workspace JSON. No provider passwords, purchases or shared account tokens are used. See [the exact activation steps and developer-access request template](docs/PRAISECHARTS.md). Purchased-file importing is not enabled in this version.
+**Songs → PraiseCharts** provides a per-user OAuth connection, library/catalog search and admin-reviewed song metadata/link import. Production application credentials are stored in macOS Keychain and injected into the backend during deployment; each member still authorizes their own account. The private token-encryption key is generated locally and stored in the Neon Function environment; encrypted user tokens stay outside workspace JSON. No provider passwords, purchases or shared account tokens are used. See [the credential-vault deployment and connection guide](docs/PRAISECHARTS.md). Purchased-file importing is not enabled in this version.
