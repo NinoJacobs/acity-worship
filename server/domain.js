@@ -14,13 +14,15 @@ const songChange=z.discriminatedUnion('action',[
  z.object({action:z.literal('update'),id,...songFields}).strict(),
  z.object({action:z.literal('delete'),id,title:z.string().max(120),artist:z.string().max(120),key:z.string().max(20),resourceUrl:z.string().max(2048)}).strict(),
 ]);
+const birthday=z.union([z.literal(''),z.string().regex(/^\d{2}-\d{2}$/).refine(x=>Number.isFinite(Date.parse('2000-'+x+'T12:00:00Z'))&&new Date('2000-'+x+'T12:00:00Z').toISOString().slice(5,10)===x,'Choose a valid birthday.').refine(x=>x>='01-01'&&x<='12-31')]);
 const schemas={
- profile:z.object({name:z.string().trim().min(1).max(60),bio:z.string().trim().max(300),roles:z.array(role).max(roles.length).refine(xs=>new Set(xs).size===xs.length),primary:z.union([role,z.literal('')])}).strict(),
+ profile:z.object({birthday:birthday.optional(),shareBirthday:z.boolean().optional(),name:z.string().trim().min(1).max(60),bio:z.string().trim().max(300),roles:z.array(role).max(roles.length).refine(xs=>new Set(xs).size===xs.length),primary:z.union([role,z.literal('')])}).strict(),
  join:z.object({}).strict(),
  availability:z.object({date,value:z.enum(['available','unavailable','unknown'])}).strict(),
  approve:z.object({userId:id}).strict(),reject:z.object({userId:id}).strict(),
  permission:z.object({userId:id,permission:z.enum(['admin','member'])}).strict(),
- service:z.object({id:id.optional(),title:z.string().trim().min(1).max(80),date,time,rehearsal:time,location:z.string().trim().min(1).max(100),notes:z.string().trim().max(1000),roles:z.array(role).min(1).max(roles.length).refine(xs=>new Set(xs).size===xs.length)}).strict(),
+ attendance:z.object({serviceId:id,going:z.boolean()}).strict(),
+ service:z.object({eventType:z.enum(['service','practice','event']).default('service'),duration:z.number().int().min(15).max(1440).default(120),id:id.optional(),title:z.string().trim().min(1).max(80),date,time,rehearsal:z.union([time,z.literal('')]),location:z.string().trim().min(1).max(100),notes:z.string().trim().max(1000),roles:z.array(role).max(roles.length).refine(xs=>new Set(xs).size===xs.length)}).strict(),
  assign:z.object({serviceId:id,slotId:id,userId:id.nullable()}).strict(),
  lock:z.object({serviceId:id,slotId:id,locked:z.boolean()}).strict(),
  autoplan:z.object({serviceId:id}).strict(),publish:z.object({serviceId:id}).strict(),reopen:z.object({serviceId:id}).strict(),
@@ -54,9 +56,9 @@ export function project(data,userId,revision,now=new Date()){
  return {version:2,revision:Number(revision),userId,availabilityWindow:availabilityWindow(now),songs:member?structuredClone(data.songs||[]):[],
   users:data.users.filter(u=>admin||u.id===userId||(member&&u.membership==='approved')).map(u=>{
    if(admin||u.id===userId)return structuredClone(u);
-   const {email,availability,bio,...publicProfile}=u;return {...publicProfile,bio:bio||'',availability:{}};
+   const {email,availability,bio,birthday,shareBirthday,...publicProfile}=u;return {...publicProfile,bio:bio||'',availability:{},...(shareBirthday?{birthday,shareBirthday:true}:{})};
   }),
-  services:data.services.map(s=>admin||(member&&s.published)?((({lastPublishedRoster,...visible})=>({...structuredClone(visible),replacementCandidates:Object.fromEntries(s.slots.filter(x=>x.userId===userId&&x.status==='declined').map(slot=>[slot.id,data.users.filter(u=>u.id!==userId&&eligible(data,s,slot.role,u)&&!s.slots.some(x=>x.userId===u.id)).map(u=>u.id)]))}))(s)):{id:s.id,title:s.title,date:s.date,time:s.time,rehearsal:s.rehearsal,location:s.location,notes:'',published:false,slots:[]}),
+  services:data.services.map(s=>admin||(member&&s.published)?((({lastPublishedRoster,...visible})=>({...structuredClone(visible),replacementCandidates:Object.fromEntries(s.slots.filter(x=>x.userId===userId&&x.status==='declined').map(slot=>[slot.id,data.users.filter(u=>u.id!==userId&&eligible(data,s,slot.role,u)&&!s.slots.some(x=>x.userId===u.id)).map(u=>u.id)]))}))(s)):{id:s.id,title:s.title,date:s.date,time:s.time,rehearsal:s.rehearsal,eventType:s.eventType||'service',duration:s.duration||120,location:s.location,notes:'',published:false,slots:[]}),
   activity:admin?structuredClone(data.activity):[],
  };
 }
@@ -71,7 +73,8 @@ export function applyCommand(data,actorId,raw,now=new Date()){
  const draft=()=>{const s=getService();if(s.published)fail(409,'Reopen this roster before editing it.');return s;};
  const slotFor=s=>{const slot=s.slots.find(x=>x.id===p.slotId);if(!slot)fail(404,'Assignment not found.');return slot;};
  switch(type){
- case 'profile':if(p.primary&&!p.roles.includes(p.primary))fail(400,'Choose a preferred role from your selected roles.');Object.assign(actor,p,{initials:p.name.split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()});break;
+ case 'profile':if(p.shareBirthday&&!(p.birthday??actor.birthday))fail(400,'Add your birthday before sharing it.');if(p.primary&&!p.roles.includes(p.primary))fail(400,'Choose a preferred role from your selected roles.');Object.assign(actor,p,{initials:p.name.split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()});break;
+ case 'attendance':{const s=getService();if(actor.membership!=='approved'||!s.published)fail(403,'Join a published event as an approved church member.');s.attendeeIds=[...new Set([...(s.attendeeIds||[]).filter(x=>x!==actorId),...(p.going?[actorId]:[])])];break;}
  case 'join':if(actor.membership!=='none')fail(409,'A membership request already exists.');actor.membership='pending';break;
  case 'availability':{const w=availabilityWindow(now);if(p.date<w.start||p.date>w.end)fail(400,`Availability can only be set from ${w.start} through ${w.end}.`);next=setAvailability(next,actorId,p.date,p.value);break;}
  case 'approve':case 'reject':{const u=next.users.find(x=>x.id===p.userId);if(!u)fail(404,'Member not found.');if(u.membership!=='pending')fail(409,'This request has already been reviewed.');u.membership=type==='approve'?'approved':'none';break;}
@@ -82,11 +85,11 @@ export function applyCommand(data,actorId,raw,now=new Date()){
   target.permission=p.permission;break;
  }
  case 'service':{
-  if(p.rehearsal>p.time)fail(400,'Rehearsal must be before the service.');
+  if(p.rehearsal&&p.rehearsal>p.time)fail(400,'Rehearsal must be before the service.');
   const existing=p.id?next.services.find(x=>x.id===p.id):null;if(p.id&&!existing)fail(404,'Service not found.');
   if(!existing&&next.services.length>=500)fail(409,'Archive older services before creating more.');
   const {roles:required,id:serviceId,...details}=p;
-  const s={...details,setlist:existing?.setlist||[],...(existing?.autoGenerated?{autoGenerated:true}:{}),...(existing?.lastPublishedRoster?{lastPublishedRoster:existing.lastPublishedRoster}:{}),id:existing?.id||crypto.randomUUID(),published:false,slots:required.map(r=>{const old=existing?.slots.find(x=>x.role===r);if(old){const {replacement,...kept}=old;return {...kept,status:'draft'};}return {id:crypto.randomUUID(),role:r,userId:null,status:'draft',locked:false};})};
+  const s={...details,attendeeIds:existing?.attendeeIds||[],calendarUpdatedAt:now.toISOString(),setlist:existing?.setlist||[],...(existing?.autoGenerated?{autoGenerated:true}:{}),...(existing?.lastPublishedRoster?{lastPublishedRoster:existing.lastPublishedRoster}:{}),id:existing?.id||crypto.randomUUID(),published:false,slots:required.map(r=>{const old=existing?.slots.find(x=>x.role===r);if(old){const {replacement,...kept}=old;return {...kept,status:'draft'};}return {id:crypto.randomUUID(),role:r,userId:null,status:'draft',locked:false};})};
   if(existing)next.services[next.services.findIndex(x=>x.id===s.id)]=s;else next.services.push(s);break;
  }
  case 'assign':{const s=draft(),slot=slotFor(s),u=next.users.find(x=>x.id===p.userId);if(p.userId&&(!u||!eligible(next,s,slot.role,u)||s.slots.some(x=>x.id!==slot.id&&x.userId===p.userId)))fail(400,'This member is not eligible or is already assigned.');if(slot.userId!==p.userId)delete slot.replacement;Object.assign(slot,{userId:p.userId,status:'draft',locked:Boolean(p.userId)});break;}
@@ -94,7 +97,7 @@ export function applyCommand(data,actorId,raw,now=new Date()){
  case 'autoplan':draft();try{next=autoPlan(next,p.serviceId);}catch(e){fail(400,e.message);}break;
  case 'publish':getService();try{next=publish(next,p.serviceId);const published=next.services.find(s=>s.id===p.serviceId);published.lastPublishedRoster=rosterSnapshot(published);}catch(e){fail(400,e.message);}break;
  case 'reopen':{const s=getService();if(s.published&&!s.lastPublishedRoster)s.lastPublishedRoster=rosterSnapshot(s);s.published=false;break;}
- case 'deleteService':{const s=getService();next.services=next.services.filter(x=>x.id!==s.id);if(new Date(s.date+'T12:00:00Z').getUTCDay()===0)next.deletedSundayDates=[...new Set([...(next.deletedSundayDates||[]),s.date])];break;}
+ case 'deleteService':{const s=getService();next.services=next.services.filter(x=>x.id!==s.id);if((s.eventType||'service')==='service'&&new Date(s.date+'T12:00:00Z').getUTCDay()===0)next.deletedSundayDates=[...new Set([...(next.deletedSundayDates||[]),s.date])];break;}
  case 'song':case 'deleteSong':case 'bulkSongs':{
   next.songs??=[];
   const changes=type==='bulkSongs'?p.changes:type==='deleteSong'?[{action:'delete',id:p.songId}]:[{...p,id:p.id||'',action:p.id?'update':'add'}];
@@ -124,6 +127,7 @@ export function applyCommand(data,actorId,raw,now=new Date()){
  case 'respond':{if(actor.membership!=='approved')fail(403,'Church membership approval is required.');const s=getService(),slot=slotFor(s);if(!s.published||slot.userId!==actorId)fail(403,'You can only respond to your own published assignments.');if(p.response==='confirmed'&&!eligible(next,s,slot.role,actor))fail(400,'Mark yourself available before accepting this role.');slot.status=p.response;if(p.response==='confirmed')delete slot.replacement;if(p.response==='declined'){next=setAvailability(next,actorId,s.date,'unavailable');}break;}
  }
  delete next.userId;
+ if(['service','publish','reopen','assign','respond','applyReplacement','attendance'].includes(type)){const changed=next.services.find(s=>s.id===(p.serviceId||p.id));if(changed)changed.calendarUpdatedAt=now.toISOString();}
  next.activity.unshift({text:type==='permission'?`${actor.name} ${p.permission==='admin'?'granted administrator access to':'removed administrator access from'} ${next.users.find(u=>u.id===p.userId).name}.`:`${actor.name}: ${type==='autoplan'?'generated a service roster':type==='join'?'requested to join Acity':type==='publish'?'published a roster':type==='approve'?'approved a membership':type==='reject'?'declined a membership request':type==='profile'?'updated their profile':type==='availability'?'updated availability':type==='replacement'?'submitted an agreed replacement':type==='applyReplacement'?'updated a roster with an agreed replacement':type==='setlist'?'updated service songs':type==='song'||type==='deleteSong'||type==='bulkSongs'?'updated the song library':type==='deleteService'?'deleted a service':type==='respond'?'responded to an assignment':type==='service'?'updated a service':'updated a roster'}.`,at:new Date().toISOString()});next.activity=next.activity.slice(0,100);
  return next;
 }

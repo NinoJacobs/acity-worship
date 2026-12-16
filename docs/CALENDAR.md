@@ -1,0 +1,24 @@
+# Calendar, birthdays and song reports
+
+Calendar has month and year agenda views, event filters, upcoming entries, statutory South African holidays (Gregorian Easter and Sunday observance), and shared month/day birthdays. Special holidays proclaimed later require updating the holiday list. Source: https://www.gov.za/about-sa/public-holidays . Leap-day birthdays display on 28 February in non-leap years. Profiles never request a birth year. Birthday sharing is optional and off by default; approved peers only see shared dates. Administrators retain their existing full profile access.
+
+Admins can create Church service, Band practice or Church event plans on any date, with duration, optional earlier rehearsal, and optional roster roles. General events without roles can be published. Approved members can select “I’m attending” to include an event in their calendar. Existing roster eligibility still permits one assignment per day. Automatic Sunday creation remains within the rolling three-month availability window.
+
+Calendar subscriptions require explicit consent and include only published assignments (excluding declined roles), their rehearsals and events the member marks as attending. They exclude birthdays, other people's roles, notes and email addresses. Read-only feeds use random 256-bit bearer links; only their SHA-256 hashes are stored. Replacement/revocation disables the previous link. Every feed fetch checks current verified/not-banned Auth status and approved membership. Links must be treated as private. Calendar apps can retain old downloaded events after revocation; remove the subscribed calendar in the provider too.
+
+Feeds use stable UIDs, UTC timestamps derived from Africa/Johannesburg, escaped/folded iCalendar fields and TRIGGER:-P2D alarms. Provider refresh timing and notification settings control actual delivery. For Google URL subscriptions, open Google Calendar on desktop → Other calendars → From URL; add a two-day notification in that calendar's settings. Apple subscribers should allow alerts. See https://support.google.com/calendar/answer/37100 and https://support.apple.com/en-ca/guide/calendar/icl1022/mac .
+
+## Direct Google permission and syncing — credentials required
+
+The backend and consent UI are prepared but remain disabled until Acity configures its own Google OAuth application. This is separate from Google login; email login remains unchanged.
+
+1. In Acity's Google Cloud project, enable Google Calendar API and configure the Google OAuth consent screen. Use a Web application OAuth client.
+2. Register this exact production redirect URI:
+   `https://br-broad-fire-bhn2rfhk-acityapi.compute.c-10.eu-central-1.aws.neon.tech/integrations/google-calendar/callback`
+3. Request only `https://www.googleapis.com/auth/calendar.app.created`. This permits a separate Acity calendar without broad access to members' existing calendars. Configure test users while Google is in testing; complete Google's publishing/verification requirements for the church audience. Testing grants can expire.
+4. Store the client ID/secret in the deployment secret manager as GOOGLE_CALENDAR_CLIENT_ID and GOOGLE_CALENDAR_CLIENT_SECRET, injecting them into the deployment process. Do not commit them or place them in frontend config. `neon.ts` declares them only when both are present. The existing deployment wrapper preserves process environment variables.
+5. Deploy the backend. Calendar → Calendar subscriptions will offer Connect Google Calendar. Each member must grant permission individually.
+
+OAuth uses expiring one-time user-bound state plus PKCE. Refresh tokens use AES-256-GCM with a separate purpose/account binding and the existing server encryption key; none enter workspace JSON or frontend responses. The connector creates a dedicated Acity calendar and sets popup reminders to 2880 minutes. Calendar-related workspace commands trigger background sync; Sync now retries failures. Each pass handles at most 40 event writes per member and 30 connected members, so large migrations require repeated sync passes; there is no scheduled polling worker. Disconnect attempts to delete the dedicated calendar and revoke its grant. Subscriptions are the working fallback until production OAuth credentials are configured. Live Google authorization requires those credentials and has not been tested against an actual Google account.
+
+Song usage is under Songs → Song usage. It counts each distinct song once per past published service, including today, with last-used date, count, upcoming plan count and clickable history. Practices/other events are excluded unless requested; drafts are always excluded. Year filtering is available. Deleted library songs retain history through saved service snapshots; deleting the service removes its usage. Counts describe plans, not proof a song was performed.

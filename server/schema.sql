@@ -80,3 +80,16 @@ CREATE TABLE IF NOT EXISTS public.acity_service_chart_files (
   PRIMARY KEY(arrangement_id,key_name,file_id)
 );
 REVOKE ALL ON public.acity_service_chart_imports,public.acity_service_chart_files FROM PUBLIC;
+
+-- Private bearer links: raw subscription tokens are returned once, only hashes persist.
+CREATE TABLE IF NOT EXISTS public.acity_calendar_subscriptions (
+ user_id uuid PRIMARY KEY, token_hash text UNIQUE NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS public.acity_google_calendar_pending (
+ user_id uuid PRIMARY KEY, state_hash text NOT NULL, verifier text NOT NULL, expires_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS public.acity_google_calendars (
+ user_id uuid PRIMARY KEY, encrypted_token text NOT NULL, calendar_id text, events jsonb NOT NULL DEFAULT '{}',
+ last_synced_at timestamptz, last_error text
+);
+REVOKE ALL ON public.acity_calendar_subscriptions,public.acity_google_calendar_pending,public.acity_google_calendars FROM PUBLIC;

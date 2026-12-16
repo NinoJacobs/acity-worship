@@ -1,3 +1,5 @@
+import {createCalendarSubscriptions} from './calendar-subscriptions.js';
+import {createGoogleCalendar} from './google-calendar.js';
 import pg from 'pg';
 import {createServiceCharts} from './service-charts.js';
 import {createPraiseCharts} from './praisecharts.js';
@@ -23,4 +25,7 @@ async function authenticate(token){
 const notifications=createNotifications(pool,{publicKey:process.env.VAPID_PUBLIC_KEY,privateKey:process.env.VAPID_PRIVATE_KEY,subject:'mailto:'+process.env.ADMIN_EMAIL});
 const praisecharts=createPraiseCharts(pool,{consumerKey:process.env.PRAISECHARTS_CONSUMER_KEY,consumerSecret:process.env.PRAISECHARTS_CONSUMER_SECRET,encryptionKey:process.env.PRAISECHARTS_ENCRYPTION_KEY,callbackUrl:process.env.PRAISECHARTS_CALLBACK_URL,frontendUrl:process.env.PRAISECHARTS_FRONTEND_URL});
 const serviceCharts=createServiceCharts(pool,praisecharts,process.env.ADMIN_EMAIL);
-export default createApp({serviceCharts,praisecharts,authenticate,repository:createRepository(pool,process.env.ADMIN_EMAIL,notifications),origins:process.env.APP_ORIGINS.split(','),notifications,schedule:waitUntil});
+const callbackUrl=process.env.PRAISECHARTS_CALLBACK_URL.replace('/integrations/praisecharts/callback','/integrations/google-calendar/callback');
+const calendars=createCalendarSubscriptions(pool,{apiUrl:new URL(callbackUrl).origin,frontendUrl:process.env.PRAISECHARTS_FRONTEND_URL});
+const googleCalendar=createGoogleCalendar(pool,{clientId:process.env.GOOGLE_CALENDAR_CLIENT_ID,clientSecret:process.env.GOOGLE_CALENDAR_CLIENT_SECRET,callbackUrl,frontendUrl:process.env.PRAISECHARTS_FRONTEND_URL,encryptionKey:process.env.PRAISECHARTS_ENCRYPTION_KEY});
+export default createApp({calendars,googleCalendar,serviceCharts,praisecharts,authenticate,repository:createRepository(pool,process.env.ADMIN_EMAIL,notifications),origins:process.env.APP_ORIGINS.split(','),notifications,schedule:waitUntil});

@@ -16,6 +16,10 @@ export default defineConfig({
           PRAISECHARTS_CONSUMER_KEY: {value:process.env.PRAISECHARTS_CONSUMER_KEY,required:true},
           PRAISECHARTS_CONSUMER_SECRET: {value:process.env.PRAISECHARTS_CONSUMER_SECRET,required:true},
         }:{}),
+        ...(process.env.GOOGLE_CALENDAR_CLIENT_ID&&process.env.GOOGLE_CALENDAR_CLIENT_SECRET?{
+          GOOGLE_CALENDAR_CLIENT_ID:{value:process.env.GOOGLE_CALENDAR_CLIENT_ID,required:true},
+          GOOGLE_CALENDAR_CLIENT_SECRET:{value:process.env.GOOGLE_CALENDAR_CLIENT_SECRET,required:true},
+        }:{}),
         APP_ORIGINS: 'https://ninojacobs.github.io,http://127.0.0.1:5180,http://localhost:5180',
       },
     },
