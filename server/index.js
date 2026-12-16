@@ -1,3 +1,4 @@
+import {createPrivacy} from './privacy.js';
 import {createCalendarSubscriptions} from './calendar-subscriptions.js';
 import {createGoogleCalendar} from './google-calendar.js';
 import pg from 'pg';
@@ -28,4 +29,5 @@ const serviceCharts=createServiceCharts(pool,praisecharts,process.env.ADMIN_EMAI
 const callbackUrl=process.env.PRAISECHARTS_CALLBACK_URL.replace('/integrations/praisecharts/callback','/integrations/google-calendar/callback');
 const calendars=createCalendarSubscriptions(pool,{apiUrl:new URL(callbackUrl).origin,frontendUrl:process.env.PRAISECHARTS_FRONTEND_URL});
 const googleCalendar=createGoogleCalendar(pool,{clientId:process.env.GOOGLE_CALENDAR_CLIENT_ID,clientSecret:process.env.GOOGLE_CALENDAR_CLIENT_SECRET,callbackUrl,frontendUrl:process.env.PRAISECHARTS_FRONTEND_URL,encryptionKey:process.env.PRAISECHARTS_ENCRYPTION_KEY});
-export default createApp({calendars,googleCalendar,serviceCharts,praisecharts,authenticate,repository:createRepository(pool,process.env.ADMIN_EMAIL,notifications),origins:process.env.APP_ORIGINS.split(','),notifications,schedule:waitUntil});
+const privacy=createPrivacy(pool,{adminEmail:process.env.ADMIN_EMAIL,googleCalendar});
+export default createApp({privacy,calendars,googleCalendar,serviceCharts,praisecharts,authenticate,repository:createRepository(pool,process.env.ADMIN_EMAIL,notifications),origins:process.env.APP_ORIGINS.split(','),notifications,schedule:waitUntil});

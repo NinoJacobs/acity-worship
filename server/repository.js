@@ -1,3 +1,4 @@
+import {audit} from './privacy.js';
 import {ensureCalendar} from './calendar.js';
 import {ApiError,ensureUser,applyCommand,project} from './domain.js';
 import {notificationEvents} from './notification-events.js';
@@ -17,6 +18,8 @@ export function createRepository(pool,adminEmail,notifications){
    if(command)data=applyCommand(data,identity.id,command);
    const revision=current+(changed||calendarChanged||command?1:0);
    if(changed||calendarChanged||command)await client.query("UPDATE public.acity_workspace SET revision=$1,data=$2,updated_at=now() WHERE id='acity'",[revision,JSON.stringify(data)]);
+   await client.query('INSERT INTO public.acity_privacy_seen(user_id) VALUES($1) ON CONFLICT(user_id) DO UPDATE SET last_seen_at=now()',[identity.id]);
+   if(command)await audit(client,identity.id,'workspace_'+command.type,command.payload.serviceId||command.payload.userId||command.payload.songId||command.payload.id||null,{...(command.type==='permission'?{permission:command.payload.permission}:{}),...(command.type==='profile'?{birthdayShared:Boolean(data.users.find(u=>u.id===identity.id)?.shareBirthday)}:{})});
    if(command&&notifications)await notifications.insert(client,notificationEvents(before,data,identity.id,command,revision));
    const result=project(data,identity.id,revision);if(notifications)result.notifications=await notifications.inbox(identity.id,client);
    await client.query('COMMIT');return result;

@@ -151,3 +151,5 @@ Additional verification: `tests/planning-updates.test.js` covers rolling dates, 
 Service viewers can now use **Service songs → Download chart** without linking PraiseCharts. The church owner’s authorized account prepares private PDF/ZIP copies for the service in all available keys; downloads check current membership, service visibility and song attachment. Files stay in the existing Neon database (128 MiB total cache cap, 25 MB per file), are deduplicated across services and are removed when no service references them. See the PraiseCharts guide for preparation and verification.
 
 Calendar, birthday sharing, event types, personal subscriptions, Google Calendar setup and song usage reports: [calendar guide](docs/CALENDAR.md).
+
+Privacy centre, personal exports, requests, reviewed erasure, retention controls and restricted audit: [operations guide](docs/PRIVACY-OPERATIONS.md). Church legal/contact details remain TODO; new retention cleanup is disabled. [Incident response draft](docs/INCIDENT-RESPONSE.md).

@@ -93,3 +93,22 @@ CREATE TABLE IF NOT EXISTS public.acity_google_calendars (
  last_synced_at timestamptz, last_error text
 );
 REVOKE ALL ON public.acity_calendar_subscriptions,public.acity_google_calendar_pending,public.acity_google_calendars FROM PUBLIC;
+
+CREATE TABLE IF NOT EXISTS public.acity_privacy_acknowledgements (
+ user_id uuid NOT NULL, version text NOT NULL, acknowledged_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id,version)
+);
+CREATE TABLE IF NOT EXISTS public.acity_privacy_requests (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid, kind text NOT NULL CHECK(kind IN ('access','correction','deletion','objection')),
+ message text NOT NULL, status text NOT NULL DEFAULT 'open' CHECK(status IN ('open','in_progress','completed','rejected')),
+ response text NOT NULL DEFAULT '',created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS public.acity_audit (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,actor_id uuid,action text NOT NULL,target text,details jsonb NOT NULL DEFAULT '{}',created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS public.acity_privacy_policy (
+ id text PRIMARY KEY CHECK(id='acity'),settings jsonb NOT NULL DEFAULT '{"enabled":false,"notificationDays":90,"inactiveDays":365,"serviceDays":730,"auditDays":730}',approved_by uuid,approved_at timestamptz
+);
+INSERT INTO public.acity_privacy_policy(id) VALUES('acity') ON CONFLICT DO NOTHING;
+REVOKE ALL ON public.acity_privacy_acknowledgements,public.acity_privacy_requests,public.acity_audit,public.acity_privacy_policy FROM PUBLIC;
+CREATE TABLE IF NOT EXISTS public.acity_privacy_seen(user_id uuid PRIMARY KEY,last_seen_at timestamptz NOT NULL DEFAULT now());
+REVOKE ALL ON public.acity_privacy_seen FROM PUBLIC;
