@@ -81,3 +81,14 @@ test('members nominate only their own eligible agreed replacement; only admins a
  const events=notificationEvents(s,next,'maya',{type:'applyReplacement',payload:{serviceId:'service-2',slotId:slot.id}},3);assert.ok(events.some(e=>e.recipientId==='zoe'&&e.kind==='roster_assigned'));assert.ok(events.some(e=>e.recipientId==='leah'&&e.kind==='replacement_applied'));
  s.users.find(u=>u.id==='zoe').availability[s.services[1].date]='unavailable';assert.throws(()=>run(s,'maya','applyReplacement',{serviceId:'service-2',slotId:slot.id}),/no longer eligible/);
 });
+
+test('service song keys are independent, survive library edits, and are limited to selected songs',()=>{
+ let s=base();s.songs=[{id:'key-song',title:'Jesus the Only',artist:'Acity',key:'G',resourceUrl:'https://example.com/chords'}];
+ s=run(s,'maya','setlist',{serviceId:'service-1',songIds:['key-song'],songKeys:{'key-song':'Cm'}});
+ assert.equal(s.services[0].setlist[0].serviceKey,'Cm');assert.equal(s.songs[0].key,'G');
+ s=run(s,'maya','song',{...s.songs[0],key:'D'});assert.equal(s.services[0].setlist[0].serviceKey,'Cm');assert.equal(s.services[0].setlist[0].key,'D');
+ s=run(s,'maya','setlist',{serviceId:'service-1',songIds:['key-song']});assert.equal(s.services[0].setlist[0].serviceKey,'Cm');
+ assert.throws(()=>run(s,'maya','setlist',{serviceId:'service-1',songIds:['key-song'],songKeys:{'key-song':'<script>'}}));
+ assert.throws(()=>run(s,'maya','setlist',{serviceId:'service-1',songIds:[],songKeys:{'key-song':'C'}}),/only for songs/);
+ s=run(s,'maya','deleteSong',{songId:'key-song'});assert.equal(s.services[0].setlist[0].serviceKey,'Cm');
+});

@@ -30,7 +30,7 @@ const schemas={
  song:z.object({id:id.optional(),...songFields}).strict(),
  deleteSong:z.object({songId:id}).strict(),
  bulkSongs:z.object({changes:z.array(songChange).min(1).max(100)}).strict(),
- setlist:z.object({serviceId:id,songIds:z.array(id).max(30).refine(xs=>new Set(xs).size===xs.length)}).strict(),
+ setlist:z.object({serviceId:id,songKeys:z.record(id,z.string().regex(/^(?:[A-G](?:#|b)?m?)?$/)).refine(x=>Object.keys(x).length<=30).optional(),songIds:z.array(id).max(30).refine(xs=>new Set(xs).size===xs.length)}).strict(),
  replacement:z.object({serviceId:id,slotId:id,candidateId:id,note:z.string().trim().max(300),agreed:z.literal(true)}).strict(),
  applyReplacement:z.object({serviceId:id,slotId:id}).strict(),
  respond:z.object({serviceId:id,slotId:id,response:z.enum(['confirmed','declined'])}).strict(),
@@ -106,13 +106,14 @@ export function applyCommand(data,actorId,raw,now=new Date()){
    const index=next.songs.findIndex(x=>x.id===c.id);if(c.action!=='add'&&index<0)fail(404,'A song no longer exists. Refresh the library before saving.');
    if(c.action==='delete'){next.songs.splice(index,1);continue;}
    const song={id:c.action==='add'?crypto.randomUUID():c.id,title:c.title,artist:c.artist,key:c.key,resourceUrl:c.resourceUrl};
-   if(c.action==='add')next.songs.push(song);else{next.songs[index]=song;for(const service of next.services)if(service.setlist)service.setlist=service.setlist.map(x=>x.id===song.id?structuredClone(song):x);}
+   if(c.action==='add')next.songs.push(song);else{next.songs[index]=song;for(const service of next.services)if(service.setlist)service.setlist=service.setlist.map(x=>x.id===song.id?{...structuredClone(song),...(x.serviceKey!==undefined?{serviceKey:x.serviceKey}:{})}:x);}
   }
   if(next.songs.length>2000)fail(409,'The library supports up to 2,000 songs.');break;
  }
  case 'setlist':{
   const s=getService();if(!hasAdminAccess(actor)&&!(actor.membership==='approved'&&s.published&&s.slots.some(x=>x.role==='lead'&&x.userId===actorId&&x.status!=='declined')))fail(403,'Only an administrator or the rostered lead vocalist can choose service songs.');
-  s.setlist=p.songIds.map(songId=>{const song=(next.songs||[]).find(x=>x.id===songId)||(s.setlist||[]).find(x=>x.id===songId);if(!song)fail(404,'A selected song no longer exists.');return structuredClone(song);});break;
+  if(p.songKeys&&Object.keys(p.songKeys).some(id=>!p.songIds.includes(id)))fail(400,'Choose keys only for songs in this service.');
+  s.setlist=p.songIds.map(songId=>{const song=(next.songs||[]).find(x=>x.id===songId)||(s.setlist||[]).find(x=>x.id===songId);if(!song)fail(404,'A selected song no longer exists.');const previous=(s.setlist||[]).find(x=>x.id===songId);return {...structuredClone(song),...(p.songKeys?.[songId]!==undefined?{serviceKey:p.songKeys[songId]}:previous?.serviceKey!==undefined?{serviceKey:previous.serviceKey}:{})};});break;
  }
  case 'replacement':{
   const s=getService(),slot=slotFor(s);if(actor.membership!=='approved'||!s.published||slot.userId!==actorId||slot.status!=='declined')fail(403,'You can arrange a replacement for your own declined published assignment.');
