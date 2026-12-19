@@ -336,7 +336,7 @@ async function chartDialog(song,serviceReference=null){
  const soundingKeys=[...new Set([preferred,...listedKeys])];
  modal('Download chart',`<p class="modal-intro"><strong>${esc(song.title)}</strong><br>Choose a key and a chart ${serviceReference?'prepared for this service':'available in your authorized PraiseCharts library'}.</p><form id="chart-download-form">
  <label>Download key<select id="chart-key" name="key" aria-label="Download key">${soundingKeys.map(key=>`<option value="${esc(key)}">${esc(key)}</option>`).join('')}</select></label>
- <label>Capo<select id="chart-capo" aria-label="Capo"><option value="0">No capo</option>${Array.from({length:12},(_,i)=>`<option value="${i+1}">Fret ${i+1}</option>`).join('')}</select></label>
+ <label>Capo<select id="chart-capo" aria-label="Capo"></select></label>
  <p id="chart-shapes" class="field-hint" role="status"></p>
  <label>Chart<select id="chart-file" name="fileId" aria-label="Chart"></select></label>
  <p class="field-hint">The download key is the sounding key. Capo mode uses a matching chord-chart PDF, not a ZIP or other instrument part. This doesn’t change the saved key or purchase new resources.</p>
@@ -356,12 +356,14 @@ async function chartDialog(song,serviceReference=null){
   fileInput.disabled=!files.length;syncSelection();
  };
  const updateCapoLabels=()=>{
-  for(const option of capoInput.options){
-   const fret=Number(option.value);
+  const previous=capoInput.value||'0';
+  capoInput.replaceChildren(...Array.from({length:13},(_,fret)=>{
    const {shapeKey}=chartDownloadChoices(data.keys,keyInput.value,fret);
    const label=fret?`Fret ${fret}`:'No capo';
-   option.textContent=shapeKey?`${label} (play in ${shapeKey})`:label;
-  }
+   const text=shapeKey?`${label} (play in ${shapeKey})`:label;
+   return new Option(text,String(fret));
+  }));
+  capoInput.value=previous;
   updateFiles();
  };
  keyInput.addEventListener('change',updateCapoLabels);capoInput.addEventListener('change',updateFiles);fileInput.addEventListener('change',syncSelection);updateCapoLabels();
