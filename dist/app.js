@@ -5,7 +5,7 @@ import {availabilityWindow,churchToday} from './calendar.js?v=planning2';
 import {SONG_COLUMNS,parseSongCsv,songCsv} from './song-csv.js?v=planning2';
 import {createAuthClient} from './auth-sdk.js';
 import config from './config.js';
-import {praiseChartsArrangementId} from './song-resources.js?v=servicecharts1';
+import {praiseChartsArrangementId,chartDownloadFilename,chartDownloadChoices} from './song-resources.js?v=charttools1';
 const authClient=createAuthClient(config.authUrl);
 let privacyData=null,privacyAdminData=null;
 
@@ -296,7 +296,7 @@ function chooseSongsDialog(reset=true){const s=service();if(!canChooseSongs(s))t
  $$('[data-service-song-key]').forEach(select=>select.addEventListener('change',()=>{chosenSongKeys[select.dataset.serviceSongKey]=select.value;}));
 }
 
-let chartContext=null,chartDownloading=false,chartRequest=0;
+let chartDownloading=false,chartRequest=0;
 async function chartDialog(song,serviceReference=null){
  if(!serviceReference&&!admin())throw Error('An administrator with authorized PraiseCharts access can download charts.');
  const id=praiseChartsArrangementId(song);if(!id)throw Error('This song needs a PraiseCharts arrangement link.');const recipient=state.userId,requestId=++chartRequest;
@@ -305,19 +305,71 @@ async function chartDialog(song,serviceReference=null){
  let data;for(let attempt=0;attempt<16;attempt++){if(requestId!==chartRequest)return;data=await api(resourcesPath);if(state?.userId!==recipient||requestId!==chartRequest||!$('#modal').open)return;if(!data.preparing)break;const intro=$('#modal .modal-intro');if(intro)intro.textContent='Preparing this service’s charts in the available keys…';await new Promise(resolve=>setTimeout(resolve,2000));}
  if(requestId!==chartRequest)return;
  if(data.error&&!data.keys.length)throw Error(data.error);if(data.preparing)throw Error('Service charts are still being prepared. Please try again in a moment.');
- chartContext={arrangementId:id,title:song.title,keys:data.keys};
  if(!data.keys.length){modal('No downloadable charts available',`<p class="modal-intro">${serviceReference?'No chart is available for this service song yet. An administrator may need to check the church’s PraiseCharts resources.':'PraiseCharts has not provided a PDF or ZIP chart for this arrangement in your authorized library. You may need a different arrangement or access to the chart.'} No purchase has been made.</p><a class="button secondary" href="https://www.praisecharts.com/songs/details/${id}" target="_blank" rel="noopener noreferrer">Check on PraiseCharts ↗</a>`);return;}
- const preferred=data.keys.some(x=>x.key===song.key)?song.key:data.keys[0].key;
- modal('Download chart',`<p class="modal-intro"><strong>${esc(song.title)}</strong><br>Choose a key and a chart ${serviceReference?'prepared for this service':'available in your authorized PraiseCharts library'}.</p><form id="chart-download-form"><label>Download key<select id="chart-key" name="key" aria-label="Download key">${data.keys.map(x=>`<option value="${esc(x.key)}" ${x.key===preferred?'selected':''}>${esc(x.key)}</option>`).join('')}</select></label><label>Chart<select id="chart-file" name="fileId" aria-label="Chart"></select></label><p class="field-hint">Downloads use PraiseCharts’ chart for the selected key. This does not change the song’s saved key or purchase new resources. PDF and ZIP files up to 25 MB are supported.</p><p id="form-error" class="form-error" role="alert"></p><div class="modal-actions">${button('Cancel','close','button secondary')}<button class="button" type="submit" id="chart-download-button">Download chart</button></div></form>`);
- const updateFiles=()=>{const files=chartContext?.keys.find(x=>x.key===$('#chart-key').value)?.files||[];$('#chart-file').innerHTML=files.map(x=>`<option value="${x.id}">${esc(x.name)} (${esc(x.fileType.toUpperCase())})</option>`).join('');$('#chart-download-button').disabled=!files.length;};
- $('#chart-key').addEventListener('change',updateFiles);updateFiles();
- $('#chart-download-form').addEventListener('submit',async e=>{e.preventDefault();if(chartDownloading)return;const button=$('#chart-download-button');chartDownloading=true;button.disabled=true;button.textContent='Downloading…';const f=new FormData(e.target),payload={...(serviceReference?{}:{arrangementId:chartContext.arrangementId}),key:f.get('key'),fileId:f.get('fileId')};try{
-  const {data,error:sessionError}=await authClient.getSession();if(sessionError||!data?.session?.token)throw Error('Your session has expired. Sign in again.');
-  const response=await fetch(config.apiUrl.replace(/\/$/,'')+(serviceReference?`/services/${encodeURIComponent(serviceReference.serviceId)}/songs/${encodeURIComponent(serviceReference.songId)}/download`:'/integrations/praisecharts/download'),{method:'POST',headers:{Authorization:'Bearer '+data.session.token,'Content-Type':'application/json'},body:JSON.stringify(payload)});
-  if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||'The chart could not be downloaded.');}
-  const blob=await response.blob();if(state?.userId!==recipient)return;
-  const filename=response.headers.get('Content-Disposition')?.match(/filename="([A-Za-z0-9_.-]+)"/)?.[1]||`PraiseCharts-${id}-chart.pdf`,url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Chart downloaded in '+payload.key+'.');
- }catch(e){error(e.message);}finally{chartDownloading=false;if(button.isConnected){button.disabled=false;button.textContent='Download chart';}}});
+ const listedKeys=data.keys.map(x=>x.key),preferred=song.key&&(serviceReference||listedKeys.includes(song.key))?song.key:listedKeys[0];
+ const soundingKeys=[...new Set([preferred,...listedKeys])];
+ modal('Download chart',`<p class="modal-intro"><strong>${esc(song.title)}</strong><br>Choose a key and a chart ${serviceReference?'prepared for this service':'available in your authorized PraiseCharts library'}.</p><form id="chart-download-form">
+ <label>Download key<select id="chart-key" name="key" aria-label="Download key">${soundingKeys.map(key=>`<option value="${esc(key)}">${esc(key)}</option>`).join('')}</select></label>
+ <label>Capo<select id="chart-capo" aria-label="Capo"><option value="0">No capo</option>${Array.from({length:12},(_,i)=>`<option value="${i+1}">Fret ${i+1}</option>`).join('')}</select></label>
+ <p id="chart-shapes" class="field-hint" role="status"></p>
+ <label>Chart<select id="chart-file" name="fileId" aria-label="Chart"></select></label>
+ <p class="field-hint">The download key is the sounding key. Capo mode uses a matching chord-chart PDF, not a ZIP or other instrument part. This doesn’t change the saved key or purchase new resources.</p>
+ <p id="form-error" class="form-error" role="alert"></p><div class="modal-actions">${button('Cancel','close','button secondary')}<button class="button" type="submit" id="chart-download-button">Download chart</button><button class="button secondary" type="submit" id="chart-preview-button" hidden>Open PDF in new tab</button></div></form>`);
+ const form=$('#chart-download-form'),keyInput=$('#chart-key'),capoInput=$('#chart-capo'),fileInput=$('#chart-file');
+ const downloadButton=$('#chart-download-button'),previewButton=$('#chart-preview-button'),shapes=$('#chart-shapes');
+ const getChoices=()=>chartDownloadChoices(data.keys,keyInput.value,Number(capoInput.value));
+ const syncSelection=()=>{
+  const capo=Number(capoInput.value),{files}=getChoices(),selected=files.find(file=>file.id===fileInput.value);
+  previewButton.hidden=selected?.fileType!=='pdf';previewButton.style.display=previewButton.hidden?'none':'';previewButton.disabled=chartDownloading||previewButton.hidden;
+  downloadButton.disabled=chartDownloading||!selected;
+  shapes.textContent=capo?(selected?`Key ${keyInput.value} · Capo ${capo} · Play in ${selected.key}`:`No matching capo chart is available for key ${keyInput.value} at fret ${capo}.`):(!selected?`No chart is available in ${keyInput.value}.`:'');
+ };
+ const updateFiles=()=>{
+  const {files}=getChoices();
+  fileInput.replaceChildren(...files.map(file=>new Option(`${file.name} (${file.fileType.toUpperCase()})`,file.id)));
+  fileInput.disabled=!files.length;syncSelection();
+ };
+ keyInput.addEventListener('change',updateFiles);capoInput.addEventListener('change',updateFiles);fileInput.addEventListener('change',syncSelection);updateFiles();
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(chartDownloading)return;
+  const preview=e.submitter===previewButton,soundingKey=keyInput.value,capo=Number(capoInput.value),file=getChoices().files.find(x=>x.id===fileInput.value);
+  if(!file||(preview&&file.fileType!=='pdf'))return;
+  let tab;
+  if(preview){
+   tab=window.open('about:blank','_blank');
+   if(!tab){error('Allow pop-ups for Acity Worship to open PDFs in a new tab.');return;}
+   tab.opener=null;
+  }
+  chartDownloading=true;syncSelection();const activeButton=preview?previewButton:downloadButton;activeButton.textContent=preview?'Opening…':'Downloading…';
+  const payload={...(serviceReference?{}:{arrangementId:id}),key:file.key,fileId:file.id};
+  try{
+   const {data,error:sessionError}=await authClient.getSession();if(sessionError||!data?.session?.token)throw Error('Your session has expired. Sign in again.');
+   const response=await fetch(config.apiUrl.replace(/\/$/,'')+(serviceReference?`/services/${encodeURIComponent(serviceReference.serviceId)}/songs/${encodeURIComponent(serviceReference.songId)}/download`:'/integrations/praisecharts/download'),{method:'POST',headers:{Authorization:'Bearer '+data.session.token,'Content-Type':'application/json'},body:JSON.stringify(payload)});
+   if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||'The chart could not be downloaded.');}
+   const blob=await response.blob();if(state?.userId!==recipient){tab?.close();return;}
+   if((preview||capo)&&blob.type!=='application/pdf')throw Error('This chart did not return a PDF.');
+   const filename=chartDownloadFilename(song.title,soundingKey,blob.type,capo,file.key);
+   if(preview){
+    if(tab.closed)return;
+    const url=URL.createObjectURL(blob);
+    try{
+     const doc=tab.document,heading=doc.createElement('strong'),download=doc.createElement('a'),frame=doc.createElement('iframe'),toolbar=doc.createElement('header');
+     const label=capo?`${song.title} · Key ${soundingKey} · Capo ${capo} · Play in ${file.key}`:`${song.title} · Key ${soundingKey}`;
+     doc.title=label;doc.documentElement.lang='en';doc.body.style.cssText='margin:0;min-height:100vh;display:flex;flex-direction:column;font:16px system-ui,sans-serif';
+     toolbar.style.cssText='display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;background:#f6f8f9;color:#213532';
+     heading.textContent=label;download.textContent='Download PDF';download.href=url;download.download=filename;
+     frame.title='PDF chart';frame.src=url;frame.style.cssText='display:block;width:100%;flex:1;border:0';
+     toolbar.append(heading,download);doc.body.replaceChildren(toolbar,frame);
+    }catch(e){URL.revokeObjectURL(url);throw e;}
+    const cleanup=setInterval(()=>{if(tab.closed){clearInterval(cleanup);URL.revokeObjectURL(url);}},2000);
+   }else{
+    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    toast(capo?`Chart downloaded: key ${soundingKey}, capo ${capo}, ${file.key} shapes.`:'Chart downloaded in '+soundingKey+'.');
+   }
+  }catch(e){tab?.close();if(form.isConnected)error(e.message);}finally{
+   chartDownloading=false;activeButton.textContent=preview?'Open PDF in new tab':'Download chart';if(form.isConnected)syncSelection();
+  }
+ });
 }
 
 let praisechartsStatus=null,praisechartsStatusLoading=false,praisechartsResults=[],praisechartsQuery='',praisechartsScope='library',praisechartsFrom=0;
