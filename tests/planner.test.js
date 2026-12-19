@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {seed,autoPlan,eligible,conflicts,publish,setAvailability} from '../dist/model.js';
 const setup=()=>seed(new Date('2026-12-15T12:00:00'));
-test('auto-plan fills the complete sample roster with unique, approved, explicitly available and skilled people',()=>{
+test('auto-plan fills the complete sample roster with unique, approved, available and skilled people',()=>{
  const s=setup(),before=JSON.stringify(s),next=autoPlan(s,'service-1'),service=next.services[0];
  assert.equal(service.slots.filter(x=>x.userId).length,9);
  assert.equal(new Set(service.slots.map(x=>x.userId)).size,9);
@@ -28,7 +28,7 @@ test('an invalid kept assignment blocks generation until reviewed',()=>{
 });
 test('unavailable, unknown, unapproved and same-day booked members leave roles open',()=>{
  for(const disqualify of ['unavailable','unknown','pending','booked']){
- const s=setup(),svc=s.services[0];svc.slots=[{id:'x',role:'sound',userId:null}];s.users.forEach(u=>u.roles=[]);const u=s.users.find(u=>u.id==='caleb');u.roles=['sound'];
+ const s=setup(),svc=s.services[0];svc.slots=[{id:'x',role:'sound',userId:null}];s.users.forEach(u=>u.roles=[]);const u=s.users.find(u=>u.id==='caleb');u.roles=["sound"];u.availability={};
  if(disqualify==='pending')u.membership='pending';else if(disqualify==='booked')s.services.push({id:'other',date:svc.date,slots:[{userId:u.id}]});else u.availability[svc.date]=disqualify;
  assert.equal(autoPlan(s,svc.id).services[0].slots[0].userId,null,disqualify);
  }
@@ -49,4 +49,18 @@ test('changing published availability declines assignments and flags the admin r
 });
 test('saved demo data restores the same planning result after JSON serialization',()=>{
  const s=setup();assert.deepEqual(autoPlan(JSON.parse(JSON.stringify(s)),'service-1'),autoPlan(s,'service-1'));
+});
+
+test('unanswered dates allow planning without writing dates or accepting a roster',()=>{
+ const s=setup(),svc=s.services[0];
+ for(const u of s.users)u.availability={};
+ delete s.users[0].availability;
+ const snapshot=structuredClone(s.users);
+ const draft=autoPlan(s,svc.id),published=publish(draft,svc.id);
+ assert.ok(published.services[0].slots.every(slot=>slot.userId&&slot.status==='pending'));
+ assert.deepEqual(published.users,snapshot);
+ const optedOut=setAvailability(published,'maya',svc.date,'unavailable');
+ assert.equal(optedOut.services[0].slots[0].status,'declined');
+ const restored=setAvailability(optedOut,'maya',svc.date,'available');
+ assert.equal(restored.services[0].slots[0].status,'declined');
 });
