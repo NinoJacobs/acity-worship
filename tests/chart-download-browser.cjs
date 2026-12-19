@@ -31,6 +31,8 @@ const {strict:assert}=require('node:assert');
   });
   const base=process.env.BASE_URL||'http://127.0.0.1:5180/';
   await page.goto(base+'?service='+service.id);
+  await page.locator('.setlist-panel').waitFor();
+  assert.equal(await page.getByRole('link',{name:/Open chords/}).count(),0);
   await page.locator('.setlist-panel [data-action="service-chart"]').click();
   const key=page.getByLabel('Download key',{exact:true}),capo=page.getByLabel('Capo',{exact:true}),preview=page.locator('#chart-preview-button'),download=page.locator('#chart-download-button');
   await key.waitFor();assert.equal(await key.inputValue(),'F');assert.equal(await preview.isVisible(),false);
