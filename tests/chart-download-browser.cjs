@@ -17,6 +17,7 @@ const {strict:assert}=require('node:assert');
    if(path==='/api/state')return r.fulfill({json:state});
    if(path.endsWith('/status'))return r.fulfill({json:{enabled:true,connected:true}});
    if(path.endsWith('/resources'))return r.fulfill({json:{keys:[
+    {key:'B',files:[{id:'b',name:'Chord Chart',fileType:'pdf'}]},
     {key:'F',files:[{id:'archive',name:'All parts',fileType:'zip'}]},
     {key:'D',files:[{id:'chords',name:'Chord Chart',fileType:'pdf'},{id:'piano',name:'Piano/Vocal',fileType:'pdf'},{id:'bundle',name:'Chord Chart',fileType:'zip'}]},
     {key:'G',files:[{id:'original',name:'Chord Chart',fileType:'pdf'}]}
@@ -35,6 +36,12 @@ const {strict:assert}=require('node:assert');
   await key.waitFor();assert.equal(await key.inputValue(),'F');assert.equal(await preview.isVisible(),false);
   const zip=page.waitForEvent('download');await download.click();assert.equal((await zip).suggestedFilename(),'Amazing Grace - F.zip');
   assert.equal(requests.at(-1).key,'F');
+  await key.selectOption('B');
+  assert.equal(await capo.locator('option[value="4"]').textContent(),'Fret 4 (play in G)');
+  await capo.selectOption('4');
+  await page.getByText('Key B · Capo 4 · Play in G',{exact:true}).waitFor();
+  await key.selectOption('F');
+  assert.equal(await capo.locator('option[value="3"]').textContent(),'Fret 3 (play in D)');
   await capo.selectOption('1');assert.equal(await download.isEnabled(),false);
   await capo.selectOption('3');await page.getByText('Key F · Capo 3 · Play in D',{exact:true}).waitFor();
   assert.equal(await key.inputValue(),'F');assert.equal(await page.getByLabel('Chart',{exact:true}).locator('option').count(),1);
