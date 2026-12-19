@@ -172,7 +172,17 @@ async function action(name,b){
  case 'add-chosen-song':{const id=$('#choose-song').value;if(!id)throw Error('Choose a song first.');if(chosenSongs.length>=30)throw Error('A service supports up to 30 songs.');chosenSongs.push(id);const song=state.songs.find(x=>x.id===id);chosenSongKeys[id]=/^[A-G](?:#|b)?m?$/.test(song?.key||'')?song.key:'';chooseSongsDialog(false);break;}
  case 'remove-chosen-song':chosenSongs=chosenSongs.filter(id=>id!==b.dataset.song);chooseSongsDialog(false);break;
  case 'move-song':{const i=Number(b.dataset.index),j=i+Number(b.dataset.direction);if(j>=0&&j<chosenSongs.length)[chosenSongs[i],chosenSongs[j]]=[chosenSongs[j],chosenSongs[i]];chooseSongsDialog(false);break;}
- case 'save-setlist':await mutate('setlist',{serviceId,songIds:chosenSongs,songKeys:Object.fromEntries(chosenSongs.map(id=>[id,chosenSongKeys[id]||'']))});close();render();toast('Service songs and resources saved.');break;
+ case 'import-songs':{
+  const sourceId=$('#source-service').value,source=state.services.find(t=>t.id===sourceId);
+  if(!source)throw Error('Choose a service with songs first.');
+  const scope=b.dataset.scope;
+  if(!confirm([`Replace the songs and keys for ${serviceLabel(service())} with those from ${serviceLabel(source)}?`,
+   ...source.setlist.map(x=>x.title+' · '+(x.serviceKey??x.key??'')),
+   'This replaces any unsaved edits and previous link for this service.',
+   scope==='link'?'You can update these services together on future saves.':'This copy will be independent.'].join('\n')))break;
+  await mutate('setlist',{serviceId,sourceId,scope,songIds:[]});close();render();toast(scope==='link'?'Service songs linked.':'Service songs copied.');break;
+ }
+ case 'save-setlist':await mutate('setlist',{serviceId,scope:b.dataset.scope,songIds:chosenSongs,songKeys:Object.fromEntries(chosenSongs.map(id=>[id,chosenSongKeys[id]||'']))});close();render();toast('Service songs and resources saved.');break;
  case 'replacement':replacementDialog(b.dataset.slot);break;
  case 'apply-replacement':await mutate('applyReplacement',{serviceId,slotId:b.dataset.slot});render();toast('Roster updated. The replacement has been notified.');break;
  case 'close':close();break;
@@ -290,9 +300,26 @@ function previewSongChanges(){bulkSource=$('#song-csv').value;const changes=pars
  bulkChanges=changes;modal('Review song changes',`<p class="modal-intro">${changes.filter(c=>c.action==='add').length} additions · ${changes.filter(c=>c.action==='update').length} updates · ${changes.filter(c=>c.action==='delete').length} deletions</p><div class="bulk-preview">${changes.map(c=>`<p><strong>${esc(c.action.toUpperCase())}</strong> ${esc(c.title||(state.songs||[]).find(s=>s.id===c.id)?.title)}${c.action==='delete'?' · Removed from the shared library':''}</p>`).join('')}</div><p id="form-error" class="form-error" role="alert"></p><div class="modal-actions">${button('Back to CSV','bulk-songs','button secondary')}${button('Save all changes','confirm-bulk-songs')}</div>`,true);
 }
 function exportSongs(){const blob=new Blob([songCsv(state.songs||[])],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='acity-songs.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+const serviceLabel=s=>[s.date,s.time,s.title].join(' · ');
+function importSongsPanel(s){
+ const sources=state.services.filter(t=>t!==s&&t.id!==s.id&&t.setlist?.length).sort((a,b)=>b.date.localeCompare(a.date));
+ if(!sources.length)return '';
+ return `<details><summary>Add songs from another service</summary>
+ <label>Source service<select id="source-service"><option value="">Choose a service</option>${sources.map(t=>`<option value="${esc(t.id)}">${esc(serviceLabel(t))} (${t.setlist.length})</option>`).join('')}</select></label>
+ <p>Replace this list with a one-time copy, or link the lists to edit them together. Linking requires edit access to both services.</p>
+ <div class="modal-actions">${button('Copy once','import-songs','button secondary','data-scope="copy"')}${button('Link songs and keys','import-songs','button','data-scope="link"')}</div></details>`;
+}
+function setlistSaveOptions(s){
+ if(!s.songGroup)return button('Save service songs','save-setlist');
+ const peers=state.services.filter(t=>t.id!==s.id&&t.songGroup===s.songGroup);
+ return `<div><strong>Linked services</strong><ul>${peers.map(t=>`<li>${esc(serviceLabel(t))}</li>`).join('')||'<li>No other linked services visible</li>'}</ul>
+ <p>Updating all replaces the songs, order and keys for every linked service, including past services.</p>
+ ${button('Save here and unlink','save-setlist','button secondary','data-scope="detach"')}
+ ${peers.length&&peers.every(canChooseSongs)?button('Update all linked services','save-setlist','button','data-scope="all"'):''}</div>`;
+}
 function chooseSongsDialog(reset=true){const s=service();if(!canChooseSongs(s))throw Error('Only the rostered lead vocalist or an admin can choose songs.');if(reset){chosenSongs=(s.setlist||[]).map(x=>x.id);chosenSongKeys=Object.fromEntries((s.setlist||[]).map(x=>[x.id,x.serviceKey??(/^[A-G](?:#|b)?m?$/.test(x.key||'')?x.key:'')]));}
  const library=[...(state.songs||[]),...(s.setlist||[]).filter(x=>!(state.songs||[]).some(y=>y.id===x.id))];
- modal('Choose service songs',`<p class="modal-intro">Select songs from the church library. Choose the key for each song for this service. Library keys stay unchanged. Move songs up or down to set the order.</p><div class="chosen-songs">${chosenSongs.map((id,i)=>{const song=library.find(x=>x.id===id);return `<div class="song-row"><span>${i+1}.</span><strong class="song-info">${esc(song.title)}</strong><label class="service-song-key">Key<select data-service-song-key="${id}" aria-label="Key for ${esc(song.title)}">${serviceKeyOptions(chosenSongKeys[id]||'')}</select></label>${button('↑','move-song','icon-button',`data-index="${i}" data-direction="-1" aria-label="Move ${esc(song.title)} up" ${i?'':'disabled'}`)}${button('↓','move-song','icon-button',`data-index="${i}" data-direction="1" aria-label="Move ${esc(song.title)} down" ${i<chosenSongs.length-1?'':'disabled'}`)}${button('Remove','remove-chosen-song','text-button',`data-song="${id}"`)}</div>`;}).join('')||'<p>No songs selected yet.</p>'}</div><label>Add a song<select id="choose-song"><option value="">Choose from the library</option>${library.filter(x=>!chosenSongs.includes(x.id)).map(x=>`<option value="${x.id}">${esc(x.title)}${x.artist?' · '+esc(x.artist):''}</option>`).join('')}</select></label>${button('Add to service','add-chosen-song','button secondary')}<p id="form-error" class="form-error" role="alert"></p><div class="modal-actions">${button('Cancel','close','button secondary')}${button('Save service songs','save-setlist')}</div>`,true);
+ modal('Choose service songs',`<p class="modal-intro">Select songs from the church library. Choose the key for each song for this service. Library keys stay unchanged. Move songs up or down to set the order.</p>${importSongsPanel(s)}<div class="chosen-songs">${chosenSongs.map((id,i)=>{const song=library.find(x=>x.id===id);return `<div class="song-row"><span>${i+1}.</span><strong class="song-info">${esc(song.title)}</strong><label class="service-song-key">Key<select data-service-song-key="${id}" aria-label="Key for ${esc(song.title)}">${serviceKeyOptions(chosenSongKeys[id]||'')}</select></label>${button('↑','move-song','icon-button',`data-index="${i}" data-direction="-1" aria-label="Move ${esc(song.title)} up" ${i?'':'disabled'}`)}${button('↓','move-song','icon-button',`data-index="${i}" data-direction="1" aria-label="Move ${esc(song.title)} down" ${i<chosenSongs.length-1?'':'disabled'}`)}${button('Remove','remove-chosen-song','text-button',`data-song="${id}"`)}</div>`;}).join('')||'<p>No songs selected yet.</p>'}</div><label>Add a song<select id="choose-song"><option value="">Choose from the library</option>${library.filter(x=>!chosenSongs.includes(x.id)).map(x=>`<option value="${x.id}">${esc(x.title)}${x.artist?' · '+esc(x.artist):''}</option>`).join('')}</select></label>${button('Add to service','add-chosen-song','button secondary')}<p id="form-error" class="form-error" role="alert"></p><div class="modal-actions">${button('Cancel','close','button secondary')}${setlistSaveOptions(s)}</div>`,true);
  $$('[data-service-song-key]').forEach(select=>select.addEventListener('change',()=>{chosenSongKeys[select.dataset.serviceSongKey]=select.value;}));
 }
 

@@ -34,7 +34,11 @@ export function notificationEvents(before,after,actorId,command,revision){
   add(old.userId,'replacement_applied','Your replacement is on the roster',`The roster for ${s.title} on ${s.date} has been updated. Thank you for arranging your replacement.`,{serviceId:s.id,view:'services'});
  }
  if(type==='deleteService'){const s=before.services.find(s=>s.id===p.serviceId),visible=s.lastPublishedRoster||(s.published?s:null);for(const userId of new Set((visible?.slots||[]).filter(x=>x.userId).map(x=>x.userId)))add(userId,'service_deleted','A service was removed',`${visible.title} on ${visible.date} was removed. You are no longer rostered for this service.`,{view:'services'});}
- if(type==='setlist'){const s=after.services.find(s=>s.id===p.serviceId);if(s.published){for(const userId of new Set(s.slots.filter(x=>x.userId&&x.userId!==actorId&&x.status!=='declined').map(x=>x.userId)))add(userId,'setlist_changed','Service songs were updated',`The song list and resources for ${s.title} on ${s.date} are ready to review.`,{serviceId:s.id,view:'services'});}}
+ if(type==='setlist'){
+  const target=after.services.find(s=>s.id===p.serviceId);
+  for(const s of after.services){
+   if(!s.published||!(s===target||(p.scope==='all'&&target.songGroup&&s.songGroup===target.songGroup)))continue;
+   for(const userId of new Set(s.slots.filter(x=>x.userId&&x.userId!==actorId&&x.status!=='declined').map(x=>x.userId)))add(userId,'setlist_changed','Service songs were updated',`The song list and resources for ${s.title} on ${s.date} are ready to review.`,{serviceId:s.id,view:'services'});}}
  if(type==='autoplan'){const s=after.services.find(s=>s.id===p.serviceId),open=s.slots.filter(x=>!x.userId).length;if(open)add(actorId,'open_roles','Your draft still has open roles',`${s.title} on ${s.date} needs ${open} more role${open===1?'':'s'} filled before publishing.`,{serviceId:s.id,view:'services',adminOnly:true});}
  return events;
 }
