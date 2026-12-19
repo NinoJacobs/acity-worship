@@ -43,7 +43,7 @@ The API verifies the signed JWT's signature, issuer and expiration, then reads t
 - Authenticated requests are limited to 120 per user per minute using a shared database counter. CORS permits the GitHub Pages origin and the documented local preview origins. CORS is not treated as authentication.
 - Parameters use SQL bindings; request bodies are limited to 256 KiB. Database credentials and provider secrets never enter the frontend or repository.
 
-The planner fills as many roles as possible using approved members who explicitly marked themselves available and have matching skills. It favours lighter workloads/preferred roles, preserves kept assignments, and prevents multiple same-day assignments. Publication requires a complete, conflict-free roster. Changing availability away from Available declines published assignments on that date.
+The planner fills as many roles as possible using approved members with matching skills. Unanswered dates count as available. Explicit Unavailable and Not sure choices exclude a member from planning for that date. Availability never confirms an assignment. It favours lighter workloads/preferred roles, preserves kept assignments, and prevents multiple same-day assignments. Publication requires a complete, conflict-free roster. Changing availability away from Available declines published assignments on that date.
 
 ## Notifications
 

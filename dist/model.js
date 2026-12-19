@@ -45,7 +45,11 @@ export function isAdmin(state){return hasAdminAccess(state.users.find(u=>u.id===
 export function isSuperAdmin(state){const user=state.users.find(u=>u.id===state.userId);return user?.membership==='approved'&&user.permission==='superadmin';}
 export const approved=u=>u.membership==='approved';
 export function bookedElsewhere(state,service,userId){return state.services.some(s=>s.id!==service.id&&s.date===service.date&&s.slots.some(slot=>slot.userId===userId&&slot.status!=='declined'));}
-export function eligible(state,service,role,user){return approved(user)&&user.roles.includes(role)&&user.availability[service.date]==='available'&&!bookedElsewhere(state,service,user.id);}
+// A stored "unknown" is a deliberate Not sure choice. Only unanswered dates default.
+export function availabilityOn(user,date){
+ return user.availability?.[date]??(approved(user)?'available':'unknown');
+}
+export function eligible(state,service,role,user){return approved(user)&&user.roles.includes(role)&&availabilityOn(user,service.date)==='available'&&!bookedElsewhere(state,service,user.id);}
 export function conflicts(state,service){
  const seen=new Set();return service.slots.flatMap(slot=>{
   if(!slot.userId)return [];
@@ -101,7 +105,7 @@ export function setAvailability(state,userId,date,value){
  if(userId!==state.userId)throw Error('You can only change your own availability.');
  if(!['available','unavailable','unknown'].includes(value))throw Error('Choose a valid availability.');
  const next=structuredClone(state),user=next.users.find(u=>u.id===userId);if(!user)throw Error('Member not found.');
- user.availability[date]=value;
+ (user.availability??={})[date]=value;
  if(value!=='available')next.services.filter(s=>s.date===date&&s.published).forEach(s=>s.slots.filter(slot=>slot.userId===userId).forEach(slot=>slot.status='declined'));
  return next;
 }
