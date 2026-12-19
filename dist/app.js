@@ -169,7 +169,7 @@ async function action(name,b){
  case 'confirm-bulk-songs':await mutate('bulkSongs',{changes:bulkChanges});bulkChanges=null;bulkSource='';close();render();toast('All song changes saved.');break;
  case 'export-songs':exportSongs();break;
  case 'choose-songs':chooseSongsDialog();break;
- case 'add-chosen-song':{const id=$('#choose-song').value;if(!id)throw Error('Choose a song first.');if(chosenSongs.length>=30)throw Error('A service supports up to 30 songs.');chosenSongs.push(id);const song=state.songs.find(x=>x.id===id);chosenSongKeys[id]=/^[A-G](?:#|b)?m?$/.test(song?.key||'')?song.key:'';chooseSongsDialog(false);break;}
+ case 'add-chosen-song':appendSelectedSongs();chooseSongsDialog(false);break;
  case 'remove-chosen-song':chosenSongs=chosenSongs.filter(id=>id!==b.dataset.song);chooseSongsDialog(false);break;
  case 'move-song':{const i=Number(b.dataset.index),j=i+Number(b.dataset.direction);if(j>=0&&j<chosenSongs.length)[chosenSongs[i],chosenSongs[j]]=[chosenSongs[j],chosenSongs[i]];chooseSongsDialog(false);break;}
  case 'import-songs':{
@@ -182,7 +182,7 @@ async function action(name,b){
    scope==='link'?'You can update these services together on future saves.':'This copy will be independent.'].join('\n')))break;
   await mutate('setlist',{serviceId,sourceId,scope,songIds:[]});close();render();toast(scope==='link'?'Service songs linked.':'Service songs copied.');break;
  }
- case 'save-setlist':await mutate('setlist',{serviceId,scope:b.dataset.scope,songIds:chosenSongs,songKeys:Object.fromEntries(chosenSongs.map(id=>[id,chosenSongKeys[id]||'']))});close();render();toast('Service songs and resources saved.');break;
+ case 'save-setlist':appendSelectedSongs();await mutate('setlist',{serviceId,scope:b.dataset.scope,songIds:chosenSongs,songKeys:Object.fromEntries(chosenSongs.map(id=>[id,chosenSongKeys[id]||'']))});close();render();toast('Service songs and resources saved.');break;
  case 'replacement':replacementDialog(b.dataset.slot);break;
  case 'apply-replacement':await mutate('applyReplacement',{serviceId,slotId:b.dataset.slot});render();toast('Roster updated. The replacement has been notified.');break;
  case 'close':close();break;
@@ -283,8 +283,10 @@ function replacementDialog(slotId){const s=service(),slot=s.slots.find(x=>x.id==
  modal('Submit an agreed replacement',`<p class="modal-intro">You are responsible for arranging your replacement for ${roleName(slot.role)} on ${format(s.date)}. Contact them first. An admin will be notified to update the roster.</p><form id="replacement-form"><label>Agreed replacement<select name="candidateId" required><option value="">Choose an available teammate</option>${candidates.map(u=>`<option value="${u.id}" ${slot.replacement?.candidateId===u.id?'selected':''}>${esc(u.name)}</option>`).join('')}</select></label>${!candidates.length?'<p class="field-hint">No eligible teammates are currently available. Contact your team and ask your replacement to update their availability before submitting.</p>':''}<label>A note for the admin<textarea name="note" maxlength="300">${esc(slot.replacement?.note||'')}</textarea></label><label class="agreement"><input name="agreed" type="checkbox" required> I have spoken to this person and they agreed to cover my assignment.</label><p id="form-error" class="form-error" role="alert"></p><div class="modal-actions">${button('Cancel','close','button secondary')}<button class="button" type="submit" ${candidates.length?'':'disabled'}>Notify admin of replacement</button></div></form>`);
  $('#replacement-form').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target);try{await mutate('replacement',{serviceId:s.id,slotId,candidateId:f.get('candidateId'),note:f.get('note'),agreed:f.get('agreed')==='on'});close();render();toast('Replacement submitted. Admins have been notified to update the roster.');}catch(e){error(e.message);}});
 }
+const titleOrder=new Intl.Collator('en',{sensitivity:'base',numeric:true});
+const bySongTitle=(a,b)=>titleOrder.compare(a.title,b.title)||titleOrder.compare(a.artist||'',b.artist||'');
 function songsView(){if(me().membership!=='approved')return heading('ACITY SONG LIBRARY','Songs','The song library is available after your church membership is approved.');
- const songs=(state.songs||[]).filter(s=>(s.title+' '+s.artist).toLowerCase().includes(songSearch.toLowerCase()));
+ const songs=(state.songs||[]).filter(s=>(s.title+' '+s.artist).toLowerCase().includes(songSearch.toLowerCase())).sort(bySongTitle);
  const visibleSongs=pageItems(songs,'songs');
  return heading('READY FOR REHEARSAL.','Song library','Save each song’s chord chart or resource link once, then select it for a service.',(admin()?button('Add song','add-song')+button('Bulk manage','bulk-songs','button secondary'):'')+button('PraiseCharts','praisecharts','button secondary')+button('Song usage','reports','button secondary'))+`<section class="panel praisecharts-summary" id="praisecharts-summary">${praisechartsSummary()}</section><div class="toolbar"><label class="song-search">Search songs<input id="song-search" type="search" value="${esc(songSearch)}" placeholder="Title or artist"></label><span>${songs.length} songs</span>${admin()?button('Export CSV','export-songs','text-button'):''}</div><section class="panel song-library">${visibleSongs.map(song=>`<div class="song-row"><span class="role-icon purple">${icon('music')}</span><div class="song-info"><strong>${esc(song.title)}</strong><small>${esc(song.artist)||'Artist not specified'}${song.key?' · Key '+esc(song.key):''}</small></div><div class="song-actions">${admin()&&praiseChartsArrangementId(song)?button('Download chart','song-chart','text-button',`data-song="${song.id}"`):''}${admin()?button('Edit','edit-song','text-button',`data-song="${song.id}"`)+button('Delete','delete-song','text-button',`data-song="${song.id}"`):''}</div></div>`).join('')||'<div class="empty-state"><h3>No songs found</h3><p>Add songs to keep their chords and resources ready for every service.</p></div>'}</section>${pagination(songs.length,'songs')}`;
 }
@@ -316,9 +318,54 @@ function setlistSaveOptions(s){
  ${button('Save here and unlink','save-setlist','button secondary','data-scope="detach"')}
  ${peers.length&&peers.every(canChooseSongs)?button('Update all linked services','save-setlist','button','data-scope="all"'):''}</div>`;
 }
-function chooseSongsDialog(reset=true){const s=service();if(!canChooseSongs(s))throw Error('Only the rostered lead vocalist or an admin can choose songs.');if(reset){chosenSongs=(s.setlist||[]).map(x=>x.id);chosenSongKeys=Object.fromEntries((s.setlist||[]).map(x=>[x.id,x.serviceKey??(/^[A-G](?:#|b)?m?$/.test(x.key||'')?x.key:'')]));}
+const pendingSongs=new Set();
+let pickerQuery='';
+function appendSelectedSongs(){
+ const library=[...(state.songs||[]),...(service().setlist||[])];
+ for(const id of pendingSongs){
+  if(chosenSongs.includes(id))continue;
+  const song=library.find(x=>x.id===id);
+  if(!song)throw Error('The library changed. Reopen Choose songs.');
+  chosenSongs.push(id);
+  chosenSongKeys[id]??=/^[A-G](?:#|b)?m?$/.test(song.key||'')?song.key:'';
+ }
+ pendingSongs.clear();
+ pickerQuery='';
+}
+function setupSongPicker(library){
+ const input=$('#picker-search'),list=$('#picker-list'),add=$('[data-action="add-chosen-song"]');
+ const candidates=library.filter(song=>!chosenSongs.includes(song.id)).sort(bySongTitle);
+ const remaining=30-chosenSongs.length;
+ function updateCount(){
+  const count=pendingSongs.size;
+  $('#picker-count').textContent=remaining?`${count} selected · ${remaining-count} more can be added`:'30-song limit reached';
+  add.disabled=!count;
+  for(const box of list.querySelectorAll('input'))box.disabled=!box.checked&&count>=remaining;
+ }
+ function filter(){
+  pickerQuery=input.value;
+  const query=pickerQuery.trim().toLowerCase();
+  const results=candidates.filter(song=>(song.title+' '+(song.artist||'')).toLowerCase().includes(query));
+  list.innerHTML=results.map(song=>`<label class="picker-choice"><input type="checkbox" value="${esc(song.id)}" ${pendingSongs.has(song.id)?'checked':''}><span><strong>${esc(song.title)}</strong><small>${esc(song.artist||'')}</small></span></label>`).join('')||
+   (candidates.length?'No songs match your search.':'No more songs to add.');
+  list.scrollTop=0;
+  updateCount();
+ }
+ list.addEventListener('change',({target})=>{
+  if(target.checked)pendingSongs.add(target.value);else pendingSongs.delete(target.value);
+  updateCount();
+ });
+ input.value=pickerQuery;
+ input.addEventListener('input',filter);
+ filter();
+}
+function chooseSongsDialog(reset=true){const s=service();if(!canChooseSongs(s))throw Error('Only the rostered lead vocalist or an admin can choose songs.');if(reset){pendingSongs.clear();pickerQuery='';chosenSongs=(s.setlist||[]).map(x=>x.id);chosenSongKeys=Object.fromEntries((s.setlist||[]).map(x=>[x.id,x.serviceKey??(/^[A-G](?:#|b)?m?$/.test(x.key||'')?x.key:'')]));}
  const library=[...(state.songs||[]),...(s.setlist||[]).filter(x=>!(state.songs||[]).some(y=>y.id===x.id))];
- modal('Choose service songs',`<p class="modal-intro">Select songs from the church library. Choose the key for each song for this service. Library keys stay unchanged. Move songs up or down to set the order.</p>${importSongsPanel(s)}<div class="chosen-songs">${chosenSongs.map((id,i)=>{const song=library.find(x=>x.id===id);return `<div class="song-row"><span>${i+1}.</span><strong class="song-info">${esc(song.title)}</strong><label class="service-song-key">Key<select data-service-song-key="${id}" aria-label="Key for ${esc(song.title)}">${serviceKeyOptions(chosenSongKeys[id]||'')}</select></label>${button('↑','move-song','icon-button',`data-index="${i}" data-direction="-1" aria-label="Move ${esc(song.title)} up" ${i?'':'disabled'}`)}${button('↓','move-song','icon-button',`data-index="${i}" data-direction="1" aria-label="Move ${esc(song.title)} down" ${i<chosenSongs.length-1?'':'disabled'}`)}${button('Remove','remove-chosen-song','text-button',`data-song="${id}"`)}</div>`;}).join('')||'<p>No songs selected yet.</p>'}</div><label>Add a song<select id="choose-song"><option value="">Choose from the library</option>${library.filter(x=>!chosenSongs.includes(x.id)).map(x=>`<option value="${x.id}">${esc(x.title)}${x.artist?' · '+esc(x.artist):''}</option>`).join('')}</select></label>${button('Add to service','add-chosen-song','button secondary')}<p id="form-error" class="form-error" role="alert"></p><div class="modal-actions">${button('Cancel','close','button secondary')}${setlistSaveOptions(s)}</div>`,true);
+ modal('Choose service songs',`<p class="modal-intro">Select one or more songs. They’ll be added in the order you select them. Choose the key for each song for this service. Library keys stay unchanged. Move songs up or down to set the order.</p>${importSongsPanel(s)}<div class="chosen-songs">${chosenSongs.map((id,i)=>{const song=library.find(x=>x.id===id);return `<div class="song-row"><span>${i+1}.</span><strong class="song-info">${esc(song.title)}</strong><label class="service-song-key">Key<select data-service-song-key="${id}" aria-label="Key for ${esc(song.title)}">${serviceKeyOptions(chosenSongKeys[id]||'')}</select></label>${button('↑','move-song','icon-button',`data-index="${i}" data-direction="-1" aria-label="Move ${esc(song.title)} up" ${i?'':'disabled'}`)}${button('↓','move-song','icon-button',`data-index="${i}" data-direction="1" aria-label="Move ${esc(song.title)} down" ${i<chosenSongs.length-1?'':'disabled'}`)}${button('Remove','remove-chosen-song','text-button',`data-song="${id}"`)}</div>`;}).join('')||'<p>No songs selected yet.</p>'}</div><label>Search by title or artist<input type="search" id="picker-search" placeholder="Search the library" autocomplete="off"></label>
+ <div id="picker-list" role="group" aria-label="Library songs"></div>
+ <p class="field-hint" id="picker-count" aria-live="polite"></p>
+ ${button('Add to service','add-chosen-song','button secondary')}<p id="form-error" class="form-error" role="alert"></p><div class="modal-actions">${button('Cancel','close','button secondary')}${setlistSaveOptions(s)}</div>`,true);
+ setupSongPicker(library);
  $$('[data-service-song-key]').forEach(select=>select.addEventListener('change',()=>{chosenSongKeys[select.dataset.serviceSongKey]=select.value;}));
 }
 
@@ -412,7 +459,7 @@ async function chartDialog(song,serviceReference=null){
 let praisechartsStatus=null,praisechartsStatusLoading=false,praisechartsResults=[],praisechartsQuery='',praisechartsScope='library',praisechartsFrom=0;
 function praisechartsSummary(){const s=praisechartsStatus;return `<div><span class="eyebrow">SHARED CHURCH RESOURCES</span><h2>PraiseCharts</h2><p>${!admin()?'PraiseCharts song links are managed by Acity admins and shared with the team. You do not need to connect a separate account to use the song library.':!s?'Checking Acity’s PraiseCharts setup…':!s.enabled?'PraiseCharts imports are awaiting church setup. You can still save and share public resource links.':s.connected?'PraiseCharts is configured for Acity and your admin import access is authorized. Songs and resource links you save are shared with the church team.':'PraiseCharts is configured for Acity. The team uses the shared song library; only admins importing from PraiseCharts need to authorize access to their purchased library.'}</p></div>${button(!admin()?'View shared resources':s?.connected?'Manage imports':s?.enabled?'Set up imports':'PraiseCharts setup','praisecharts','button secondary')}`;}
 function sharedPraisechartsDialog(){
- const songs=(state.songs||[]).filter(song=>{try{const host=new URL(song.resourceUrl).hostname;return host==='praisecharts.com'||host==='www.praisecharts.com';}catch{return false;}});
+ const songs=(state.songs||[]).filter(song=>{try{const host=new URL(song.resourceUrl).hostname;return host==='praisecharts.com'||host==='www.praisecharts.com';}catch{return false;}}).sort(bySongTitle);
  modal('Shared PraiseCharts resources',`<p class="modal-intro">These songs have PraiseCharts resources. Open a published service and choose Download chart beside a song to see available files.</p><div class="praisecharts-results">${songs.map(song=>`<div class="song-row"><div class="song-info"><strong>${esc(song.title)}</strong><small>${esc(song.artist)}</small></div></div>`).join('')||'<p class="field-hint">No PraiseCharts resources have been added yet. They will appear here once an admin saves them.</p>'}</div><a class="button secondary" href="https://www.praisecharts.com/search" target="_blank" rel="noopener noreferrer">Browse PraiseCharts catalog ↗</a>`,true);
 }
 async function loadPraisechartsStatus(){const recipient=state?.userId;if(!recipient)return;praisechartsStatusLoading=true;try{const status=await api('/integrations/praisecharts/status');if(state?.userId!==recipient)return;praisechartsStatus=status;const card=$('#praisecharts-summary');if(card)card.innerHTML=praisechartsSummary();}catch{const card=$('#praisecharts-summary');if(card)card.innerHTML=`<p>PraiseCharts status could not be loaded.</p>${button('Try again','praisecharts','button secondary')}`;}finally{praisechartsStatusLoading=false;}}
@@ -427,7 +474,7 @@ async function praisechartsDialog(){
  $('#praisecharts-search')?.addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target),button=e.target.querySelector('button');button.disabled=true;try{praisechartsQuery=f.get('q').trim();praisechartsScope=f.get('scope');praisechartsFrom=0;await searchPraisecharts();}catch(e){error(e.message);}finally{button.disabled=false;}});
 }
 function praisechartsResultsView(){return praisechartsResults.length?`<div class="praisecharts-results">${praisechartsResults.map((s,i)=>`<div class="song-row"><div class="song-info"><strong>${esc(s.title)}</strong><small>${esc(s.artist)}</small><small>${s.key?'Original key: '+esc(s.key):'Original key unavailable'}</small>${s.owned?badge('In your library','green'):''}</div><div class="song-actions"><a class="button secondary small-button" href="${esc(s.resourceUrl)}" target="_blank" rel="noopener noreferrer">Open PraiseCharts ↗</a>${admin()?button('Download chart','result-chart','text-button',`data-index="${i}"`)+button('Add to Acity','import-praisecharts','text-button',`data-index="${i}"`):''}</div></div>`).join('')}</div><div class="modal-actions">${praisechartsFrom?button('Previous results','previous-praisecharts','button secondary'):''}${button('Next results','next-praisecharts','button secondary')}</div>`:praisechartsQuery?'<p class="field-hint">No results on this page. Try another song title or artist.</p>':'<p class="field-hint">Search for a song to get started.</p>';}
-async function searchPraisecharts(){const recipient=state.userId;const result=await api('/integrations/praisecharts/search?'+new URLSearchParams({q:praisechartsQuery,scope:praisechartsScope,from:String(praisechartsFrom)}));if(state?.userId!==recipient)return;praisechartsResults=result.items;$('#praisecharts-results').innerHTML=praisechartsResultsView();}
+async function searchPraisecharts(){const recipient=state.userId;const result=await api('/integrations/praisecharts/search?'+new URLSearchParams({q:praisechartsQuery,scope:praisechartsScope,from:String(praisechartsFrom)}));if(state?.userId!==recipient)return;praisechartsResults=[...result.items].sort(bySongTitle);$('#praisecharts-results').innerHTML=praisechartsResultsView();}
 async function connectPraisecharts(){const bytes=crypto.getRandomValues(new Uint8Array(32)),binding=btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');sessionStorage.setItem('acity-praisecharts-pending',JSON.stringify({binding,userId:state.userId}));const result=await api('/integrations/praisecharts/start',{method:'POST',body:JSON.stringify({binding})});const u=new URL(result.authorizeUrl);if(u.origin!=='https://www.praisecharts.com'||u.pathname!=='/api/oauth/authorize')throw Error('PraiseCharts returned an unexpected authorization link.');location.assign(u.href);}
 async function completePraisecharts(){if(!praisechartsReturn)return;const callback=praisechartsReturn;praisechartsReturn=null;view='songs';serviceId=null;render();try{if(callback.get('error'))throw Error('PraiseCharts authorization was cancelled or incomplete. Please start again.');const saved=JSON.parse(sessionStorage.getItem('acity-praisecharts-pending')||'null');if(!saved||saved.userId!==state.userId)throw Error('Return in the browser and Acity account that started this connection.');await api('/integrations/praisecharts/complete',{method:'POST',body:JSON.stringify({binding:saved.binding,token:callback.get('oauth_token'),verifier:callback.get('oauth_verifier')})});toast('Your PraiseCharts account is connected.');}catch(e){toast(e.message);}finally{sessionStorage.removeItem('acity-praisecharts-pending');}await praisechartsDialog();}
 

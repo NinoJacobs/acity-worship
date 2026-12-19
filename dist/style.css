@@ -32,3 +32,9 @@
 .privacy-section{margin-top:24px}.privacy-section p,.privacy-request p{font-size:14px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}.privacy-section h3{margin-bottom:10px}.privacy-request{border-bottom:1px solid var(--line);padding:16px 0}.privacy-request small{display:block;color:var(--muted);margin-top:6px}.privacy-request p{margin:8px 0}.privacy-section .heading-actions{display:flex;gap:10px;margin-top:14px}.privacy-section form{max-width:650px}.page-footer{flex-wrap:wrap;gap:14px}#retention-form{margin:18px 0}.auth-card .agreement{font-size:12px}.privacy-section>.button{margin:10px 0}
 
 .service-song-key{margin:0;min-width:100px;font-size:12px}.service-song-key select{margin-top:4px;min-width:95px}.chosen-songs .song-row{flex-wrap:wrap}
+
+#picker-list{max-height:min(32vh,280px);overflow:auto;border:1px solid #dce5d7;border-radius:12px;padding:4px 10px;overscroll-behavior:contain}
+#picker-list .picker-choice{display:flex;align-items:center;gap:12px;margin:0;padding:10px;min-height:46px;cursor:pointer;border-radius:8px;overflow-wrap:anywhere}
+#picker-list .picker-choice:has(:checked){background:#edf5e9}
+#picker-list input{width:19px;height:19px;flex:none;margin:0;accent-color:#426643}
+#picker-list small{display:block;font-weight:400;margin-top:3px}

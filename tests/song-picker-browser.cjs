@@ -1,0 +1,57 @@
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const {strict:assert}=require('node:assert');
+(async()=>{
+ const {seed}=await import('../dist/model.js');
+ let state=seed(),service=state.services[0];state.userId='maya';
+ state.songs=['Zulu','beta','Water','Alpha','Grace'].map((title,i)=>({title,id:'song-'+i,artist:i===4?'River Band':'Test',key:'G'}));
+ service.published=true;
+ service.setlist=[{...state.songs[2],serviceKey:'Eb'},{...state.songs[3],serviceKey:'D'}];
+ const browser=await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  page.setDefaultTimeout(7000);
+  await page.route('**/auth-sdk.js',r=>r.fulfill({contentType:'text/javascript',body:"export function createAuthClient(){return {getSession:async()=>({data:{user:{email:'fixture@example.test'},session:{token:'fixture'}}})}}"}));
+  await page.route('**/config.js',r=>r.fulfill({contentType:'text/javascript',body:"export default {apiUrl:location.origin+'/api',authUrl:location.origin,googleEnabled:false};"}));
+  const {applyCommand,project}=await import('../server/domain.js');
+  state.revision=0;
+  await page.route('**/api/**',r=>{
+   const path=new URL(r.request().url()).pathname;
+   if(path==='/api/commands')state=applyCommand(state,'maya',r.request().postDataJSON());
+   return r.fulfill({json:path==='/api/commands'||path==='/api/state'?project(state,'maya',0):{}});
+  });
+  page.on('dialog',d=>d.accept());
+  await page.goto((process.env.BASE_URL||'http://127.0.0.1:5180/')+'?service='+service.id);
+  const click=name=>page.getByRole('button',{name,exact:true}).click();
+  await click('Choose songs');
+  const titles=()=>page.locator('#picker-list strong').allTextContents();
+  const search=page.locator('#picker-search');
+  const check=name=>page.getByRole('checkbox',{name});
+  assert.deepEqual(await titles(),['beta','Grace','Zulu']);
+  await page.getByLabel('Key for Alpha',{exact:true}).selectOption('Cm');
+  await search.fill('ZUL');
+  assert.deepEqual(await titles(),['Zulu']);
+  await check(/Zulu/).check();
+  await search.fill('river');
+  assert.deepEqual(await titles(),['Grace']);
+  await check(/Grace/).check();
+  await search.fill('');
+  assert.ok(await check(/Zulu/).isChecked()&&await check(/Grace/).isChecked());
+  await click('Add to service');
+  assert.deepEqual(await titles(),['beta']);
+  assert.equal(await page.locator('#modal').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+  await click('Save service songs');
+  await page.locator('#modal').waitFor({state:'hidden'});
+  assert.deepEqual(state.services[0].setlist.map(s=>[s.title,s.serviceKey]),[['Water','Eb'],['Alpha','Cm'],['Zulu','G'],['Grace','G']]);
+  await click('Choose songs');
+  assert.deepEqual(await titles(),['beta']);
+  await click('Cancel');
+  await page.locator('[data-nav="songs"]:visible').first().click();
+  await click('Add song');
+  await page.locator('#song-form [name="title"]').fill('Faith');
+  await page.locator('#song-form [name="resourceUrl"]').fill('https://example.com/faith');
+  await page.locator('#song-form [type="submit"]').click();
+  await page.locator('#modal').waitFor({state:'hidden'});
+  assert.deepEqual(await page.locator('.song-library .song-info strong').allTextContents(),['Alpha','beta','Faith','Grace','Water','Zulu']);
+  console.log('Mobile A–Z, title and artist search, persistent multi-add, order, keys and duplicate exclusion passed');
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
