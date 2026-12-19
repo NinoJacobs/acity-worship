@@ -356,7 +356,16 @@ async function chartDialog(song,serviceReference=null){
   fileInput.replaceChildren(...files.map(file=>new Option(`${file.name} (${file.fileType.toUpperCase()})`,file.id)));
   fileInput.disabled=!files.length;syncSelection();
  };
- keyInput.addEventListener('change',updateFiles);capoInput.addEventListener('change',updateFiles);fileInput.addEventListener('change',syncSelection);updateFiles();
+ const updateCapoLabels=()=>{
+  for(const option of capoInput.options){
+   const fret=Number(option.value);
+   const {shapeKey}=chartDownloadChoices(data.keys,keyInput.value,fret);
+   const label=fret?`Fret ${fret}`:'No capo';
+   option.textContent=shapeKey?`${label} (play in ${shapeKey})`:label;
+  }
+  updateFiles();
+ };
+ keyInput.addEventListener('change',updateCapoLabels);capoInput.addEventListener('change',updateFiles);fileInput.addEventListener('change',syncSelection);updateCapoLabels();
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(chartDownloading)return;
   const preview=e.submitter===previewButton,soundingKey=keyInput.value,capo=Number(capoInput.value),file=getChoices().files.find(x=>x.id===fileInput.value);
