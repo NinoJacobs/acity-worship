@@ -12,3 +12,8 @@ export function sundayDates(now=new Date()){
  const {start,end}=availabilityWindow(now),date=new Date(start+'T12:00:00Z'),result=[];date.setUTCDate(date.getUTCDate()+(7-date.getUTCDay())%7);
  while(date.toISOString().slice(0,10)<=end){result.push(date.toISOString().slice(0,10));date.setUTCDate(date.getUTCDate()+7);}return result;
 }
+
+// Include specific upcoming services outside the rolling Sunday planning window.
+export function isAvailabilityDate(date,window,services=[]){
+ return date>=window.start&&(date<=window.end||services.some(service=>service.date===date));
+}
