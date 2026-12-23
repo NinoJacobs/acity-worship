@@ -7,8 +7,9 @@ import {applyCommand} from '../server/domain.js';
 import {notificationEvents,pushPreview} from '../server/notification-events.js';
 import {isBrowserPushEndpoint,subscriptionSchema,readSchema} from '../server/notifications.js';
 import {createApp} from '../server/api.js';
-const base=()=>{const s=seed(new Date('2026-12-15T12:00:00'));s.users.find(u=>u.id==='maya').permission='superadmin';return s;};
-const run=(s,actor,type,payload,revision=1)=>{const command={revision:0,type,payload};const after=applyCommand(s,actor,command);return {after,events:notificationEvents(s,after,actor,command,revision)};};
+const now=new Date('2026-12-15T12:00:00Z');
+const base=()=>{const s=seed(now);s.users.find(u=>u.id==='maya').permission='superadmin';return s;};
+const run=(s,actor,type,payload,revision=1)=>{const command={revision:0,type,payload};const after=applyCommand(s,actor,command,now);return {after,events:notificationEvents(s,after,actor,command,revision)};};
 test('membership requests notify admins only and approval/rejection notify the applicant',()=>{
  const s=base();const {after,events}=run(s,'jordan','join',{});assert.deepEqual(events.map(e=>e.recipientId),['maya']);assert.ok(events.every(e=>e.adminOnly));
  const approved=run(after,'maya','approve',{userId:'jordan'});assert.deepEqual(approved.events.map(e=>e.recipientId),['jordan']);assert.equal(approved.events[0].kind,'membership_approved');

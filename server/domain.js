@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {availabilityWindow} from '../dist/calendar.js';
+import {availabilityWindow,isAvailabilityDate} from '../dist/calendar.js';
 import {rosterSnapshot} from './notification-events.js';
 import {ROLES,autoPlan,publish,eligible,setAvailability,roleName,hasAdminAccess} from '../dist/model.js';
 const roles=ROLES.map(r=>r.id),id=z.string().min(1).max(100),role=z.enum(roles);
@@ -76,7 +76,7 @@ export function applyCommand(data,actorId,raw,now=new Date()){
  case 'profile':if(p.shareBirthday&&!(p.birthday??actor.birthday))fail(400,'Add your birthday before sharing it.');if(p.primary&&!p.roles.includes(p.primary))fail(400,'Choose a preferred role from your selected roles.');Object.assign(actor,p,{initials:p.name.split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()});break;
  case 'attendance':{const s=getService();if(actor.membership!=='approved'||!s.published)fail(403,'Join a published event as an approved church member.');s.attendeeIds=[...new Set([...(s.attendeeIds||[]).filter(x=>x!==actorId),...(p.going?[actorId]:[])])];break;}
  case 'join':if(actor.membership!=='none')fail(409,'A membership request already exists.');actor.membership='pending';break;
- case 'availability':{const w=availabilityWindow(now);if(p.date<w.start||p.date>w.end)fail(400,`Availability can only be set from ${w.start} through ${w.end}.`);next=setAvailability(next,actorId,p.date,p.value);break;}
+ case 'availability':{const w=availabilityWindow(now);if(!isAvailabilityDate(p.date,w,next.services))fail(400,`Availability can only be set from ${w.start} through ${w.end} or for a scheduled upcoming event.`);next=setAvailability(next,actorId,p.date,p.value);break;}
  case 'approve':case 'reject':{const u=next.users.find(x=>x.id===p.userId);if(!u)fail(404,'Member not found.');if(u.membership!=='pending')fail(409,'This request has already been reviewed.');u.membership=type==='approve'?'approved':'none';break;}
  case 'permission':{
   const target=next.users.find(u=>u.id===p.userId);if(!target)fail(404,'Member not found.');

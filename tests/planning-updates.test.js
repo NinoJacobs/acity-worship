@@ -92,3 +92,22 @@ test('service song keys are independent, survive library edits, and are limited 
  assert.throws(()=>run(s,'maya','setlist',{serviceId:'service-1',songIds:[],songKeys:{'key-song':'C'}}),/only for songs/);
  s=run(s,'maya','deleteSong',{songId:'key-song'});assert.equal(s.services[0].setlist[0].serviceKey,'Cm');
 });
+
+test('new church events and practices expose availability on any scheduled future date without rewriting choices',()=>{
+ const date='2027-05-20',details={title:'Church event test',date,time:'18:00',rehearsal:'17:00',duration:60,location:'Church',notes:'',roles:[]};
+ let s=base();s.users.find(u=>u.id==='sarah').availability[date]='unknown';
+ for(const eventType of ['event','practice','service']){
+  const next=run(s,'maya','service',{...details,eventType});
+  const event=next.services.at(-1);
+  assert.equal(event.eventType,eventType);
+  assert.ok(project(next,'sarah',1,now).services.some(x=>x.id===event.id));
+  assert.equal(next.users.find(u=>u.id==='sarah').availability[date],'unknown');
+  const changed=run(next,'sarah','availability',{date,value:'unavailable'});
+  const withRoles=run(changed,'maya','service',{...details,eventType,id:event.id,roles:['lead']});
+  const roster=run(withRoles,'maya','autoplan',{serviceId:event.id}).services.find(x=>x.id===event.id);
+  assert.ok(roster.slots[0].userId);
+  assert.notEqual(roster.slots[0].userId,'sarah');
+  assert.equal(changed.users.find(u=>u.id==='sarah').availability[date],'unavailable');
+  assert.throws(()=>run(next,'sarah','availability',{date:'2027-05-21',value:'available'}),/Availability can only/);
+ }
+});
